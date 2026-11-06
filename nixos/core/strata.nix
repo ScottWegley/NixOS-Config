@@ -24,7 +24,11 @@ in {
   options.services.strata = {
     enable = lib.mkEnableOption "Strata, a local OpenAI/Anthropic-compatible API for Qwen3.8-Flash-Next (125B MoE)";
 
-    package = lib.mkPackageOption strataServe "strata" {};
+    package = lib.mkOption {
+      type = with lib.types; package;
+      default = strataServe;
+      description = "The Strata serve bundle (carries the CUDA engine under passthru.engine).";
+    };
 
     family = lib.mkOption {
       type = lib.types.enum ["qwen" "swift" "abliterated" "coder"];
