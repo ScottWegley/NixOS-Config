@@ -30,11 +30,10 @@
   ];
 
   media = with pkgs; [
-
     # nixpkgs default electron (43.8.3) has a renderer_init regression that
     # crashes Obsidian before its code runs ("Cannot read properties of undefined"
     # (reading 'defineProperty') in web-frame.ts). Override to electron_44 (44.9.3).
-    (obsidian.override { electron = electron_45; })
+    (obsidian.override { electron = electron_44; })
     qbittorrent
     vlc
     gparted-full
