@@ -37,7 +37,8 @@
     qbittorrent
     vlc
     gparted-full
-    vesktop
+    # Vesktop is wrapped to force X11 on Wayland+NVIDIA (see wrapper below).
+    vesktopWrapper
   ];
 
   userTools = with pkgs; [
@@ -65,6 +66,16 @@
   discordWrapper = pkgs.writeShellScriptBin "discord" ''
     export __NV_DISABLE_EXPLICIT_SYNC=1
     exec ${pkgs.discord}/bin/discord "$@"
+  '';
+
+  # Workaround for Vesktop blackscreening on GNOME Wayland + NVIDIA: Electron's
+  # Ozone auto-selects the Wayland platform, which is incompatible with Vulkan
+  # ("'--ozone-platform=wayland' is not compatible with Vulkan"), leaving a
+  # black window. Force X11 (via XWayland) so it renders like the other NVIDIA
+  # apps on this box.
+  vesktopWrapper = pkgs.writeShellScriptBin "vesktop" ''
+    export __NV_DISABLE_EXPLICIT_SYNC=1
+    exec ${pkgs.vesktop}/bin/vesktop --ozone-platform=x11 "$@"
   '';
 in {
   imports = [
@@ -101,7 +112,17 @@ in {
       startupNotify = true;
       settings.StartupWMClass = "obs";
     };
-  };
+    # Vesktop: point the menu at the X11-forcing wrapper so it renders on
+    # Wayland+NVIDIA instead of blackscreening. Icon lives in the real package.
+    vesktop = {
+      name = "Vesktop";
+      genericName = "Internet Messenger";
+      comment = "Alternative Discord client with Vencord built-in";
+      exec = "${vesktopWrapper}/bin/vesktop %U";
+      icon = "${pkgs.vesktop}/share/icons/hicolor/256x256/apps/vesktop.png";
+      categories = ["Network" "InstantMessaging" "Chat"];
+      settings.StartupWMClass = "Vesktop";
+    };  };
 
   programs.vscode.enable = true;
   programs.calibre.enable = true;
