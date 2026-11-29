@@ -20,7 +20,7 @@
   };
 
   # Python env for the hash-verified model downloader (download_model.py).
-  inginePython = pkgs.python3.withPackages (ps: [ ps.huggingface-hub ]);
+  inginePython = pkgs.python3.withPackages (ps: [ps.huggingface-hub]);
 
   # Minimal CLI wrapper around the systemd user unit `ingine`. (No ${...} shell
   # parameter expansion here — Nix would treat it as string interpolation.)
@@ -70,7 +70,7 @@
     # nixpkgs default electron (43.8.3) has a renderer_init regression that
     # crashes Obsidian before its code runs ("Cannot read properties of undefined"
     # (reading 'defineProperty') in web-frame.ts). Override to electron_44 (44.9.3).
-    (obsidian.override { electron = electron_44; })
+    (obsidian.override {electron = electron_44;})
     qbittorrent
     vlc
     gparted-full
@@ -102,7 +102,6 @@
     export __NV_DISABLE_EXPLICIT_SYNC=1
     exec ${pkgs.discord}/bin/discord "$@"
   '';
-
 in {
   imports = [
     # ./nvim.nix
@@ -138,7 +137,7 @@ in {
       startupNotify = true;
       settings.StartupWMClass = "obs";
     };
-    };
+  };
 
   programs.vscode.enable = true;
   programs.calibre.enable = true;
@@ -239,7 +238,8 @@ in {
       TimeoutStartSec = "0";
 
       ExecStartPre = "${inginePrestart}";
-      ExecStart = "${ingine}/bin/ingine-serve"
+      ExecStart =
+        "${ingine}/bin/ingine-serve"
         + " --engine"
         + " --model-dir %S/model"
         + " --ablation %S/model/inkling-2-mini-abliterated.safetensors"
@@ -254,7 +254,7 @@ in {
 
       NoNewPrivileges = true;
       ProtectSystem = "strict";
-      ProtectHome = false;   # StateDirectory lives under %h/state/ingine
+      ProtectHome = false; # StateDirectory lives under %h/state/ingine
       PrivateTmp = true;
     };
   };
