@@ -30,6 +30,52 @@ sudo nix-env --delete-generations +5 --profile /nix/var/nix/profiles/system
 sudo nix-collect-garbage -d
 ```
 
+### Ingine (local LLM inference API)
+A local, OpenAI-/Anthropic-compatible API for **abliterated Inkling-2-Mini** (125B MoE), served by [ingine](https://github.com/satellitedown/inkling-2-mini-abliterated-ingine) — a custom C++/CUDA engine built for the RTX 5090 (`sm_120a`, CUDA 13). It runs on-demand (not at boot), answers via `http://127.0.0.1:8003/v1`, and supports text + images with up to 262,144 tokens of context.
+
+**What it is in this config:**
+- The engine is built from source by [pkgs/ingine.nix](./pkgs/ingine.nix) (exposed as the `ingine-serve` flake package).
+- A systemd **user** service, `ingine`, defined in [home-manager/home.nix](./home-manager/home.nix).
+- The ~20 GB pinned model is downloaded hash-verified into `%h/state/ingine/model` on first start (not baked into the Nix store), so it survives GC and updates.
+
+**Commands** (the `ingine` CLI is a thin wrapper around the user unit):
+```
+ingine start      # start in background, wait until /health answers, print API URL
+ingine stop       # stop and free the GPU
+ingine status     # state + /health + served model + GPU memory (exit 0 ready)
+ingine logs [-f]  # journalctl --user -u ingine
+```
+Equivalent raw systemd commands: `systemctl --user start/stop/status ingine`.
+
+**First start:** downloads ~20 GB of the pinned checkpoint, verifies each file's SHA-256, then loads the model (~1–3 min; pushes 35–55 GB into RAM and ~24 GiB into GPU memory). It is resumable — if interrupted, re-run `ingine start` to continue.
+
+**Example request:**
+```
+curl -s http://127.0.0.1:8003/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "inkling-2-mini-abliterated",
+    "messages": [{"role": "user", "content": "Explain how hash maps handle collisions."}],
+    "reasoning_effort": "low",
+    "max_tokens": 4096
+  }'
+```
+
+**Tuning (env vars, set in `~/.config/ingine/env` or exported):**
+| Var | Default | Notes |
+|---|---|---|
+| `INGINE_MODEL_DIR` | `%h/state/ingine/model` | Point at an existing download to reuse it |
+| `INGINE_ABLATION` | `<model dir>/inkling-2-mini-abliterated.safetensors` | Set empty (`INGINE_ABLATION=`) to serve the original model as `inkling-2-mini` |
+| `HOST`, `PORT` | `127.0.0.1`, `8003` | Keep on loopback; no auth is enforced |
+| `INGINE_CTX` | `262144` | Lower it to leave GPU memory for other programs |
+| `INGINE_EXTRA_ARGS` | empty | Extra server flags, e.g. `--spec-threshold 0.7 --no-vision` |
+| `INGINE_START_TIMEOUT` | `300` | Seconds `ingine start` waits for `/health` |
+
+**Notes / removal:**
+- On-demand only: no `WantedBy`, so it does **not** start at boot. Stop it before anything else that needs the GPU (e.g. gaming) — only one copy of the model fits on a 32 GB card.
+- Requires an NVIDIA driver for CUDA 13 (580+). If you switch NixOS generations and `nvidia-smi` reports a "Driver/library version mismatch", **reboot** before starting ingine so the kernel module matches the userspace libs.
+- To disable: set the service off or remove it from [home-manager/home.nix](./home-manager/home.nix). The model lives in `%h/state/ingine/model` (delete that folder to free ~20 GB).
+
 ## Non-Standard Configs & Workarounds
 
 Local deviations from stock nixpkgs. **Keep this section current** — every workaround has a removal condition, and after each `nix flake update` you should check whether any of them can be deleted before rebuilding.
@@ -43,7 +89,7 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 
 ### `flake.nix`
 The top-level entry point for the entire configuration.  Defines:
-- **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, and `lanzaboote` (secure boot).
+- **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), and `ingine` (pinned C++/CUDA engine source).
 - **Identity variables**: `userName`, `userDescription`, and `hostName` are defined here in one place and passed to all modules via `specialArgs`/`extraSpecialArgs` so they never need to be hardcoded elsewhere.
 - **Outputs**: The formatter (alejandra), the NixOS system configuration for `TERRA-NIXOS`, and the Home Manager configuration for `scott@TERRA-NIXOS`.
 
@@ -82,7 +128,7 @@ System-level application configurations that enable NixOS modules (as opposed to
 User-level configuration managed by Home Manager (running as a NixOS module).  Uses `useGlobalPkgs` so it shares the system's nixpkgs instance and overlays.  Manages:
 - **User packages** (grouped in `let` bindings): core tools (alejandra, git, wget, gh, sbctl), browsers (Floorp), communication (Proton Pass, ProtonVPN, Discord, FileZilla), media (Obsidian, qBittorrent, VLC, GParted, Vesktop), utilities (Polychromatic, RazerGenie, QDirStat, Kdenlive, LocalSend, Eden, Dolphin Emu, LM Studio, etc.), custom apps (Linux Arctis Manager), and an OBS Studio wrapper.
 - **Programs**: VS Code, Calibre, Fastfetch, Git, SSH client (with `ssh-agent` service).
-- **User services**: Linux Arctis Manager daemon (`arctis-manager`) and a one-shot screen lock after boot/autologin (`lock-after-boot`).
+- **User services**: Linux Arctis Manager daemon (`arctis-manager`), a one-shot screen lock after boot/autologin (`lock-after-boot`), and the on-demand Ingine inference API (`ingine`).
 
 ### `overlays/default.nix`
 Defines three overlays; `modifications` and `stable-packages` are applied in both `nixos/configuration.nix` and the flake's Home Manager pkgs:
@@ -96,7 +142,11 @@ Custom package definitions.  Currently defines three apps:
 - `pkhex` — PKHeX wrapper; the vendored `PKHeX.exe` must be git-tracked or it won't exist in the flake's store copy (see `.gitignore`).
 - `helium` — Helium hotspots app.
 
+Also contains [ingine.nix](./pkgs/ingine.nix) — the C++/CUDA engine for abliterated Inkling-2-Mini, built from source against nixpkgs' CUDA 13 toolkit and consumed directly from `home-manager/home.nix` via `pkgs.callPackage`.
+
 Both are consumed directly from `home-manager/home.nix` via `pkgs.callPackage`.
 
 ## Acknowledgement
 The current configuration borrows from [the nix-starter-configs](https://github.com/Misterio77/nix-starter-configs/tree/main) repo by [Misterio77](https://github.com/Misterio77).  Their repository made it much easier to start configuring my setup.
+
+The Ingine inference API is adapted from [inkling-2-mini-abliterated-ingine](https://github.com/satellitedown/inkling-2-mini-abliterated-ingine) by [satellitedown](https://github.com/satellitedown) — a custom C++/CUDA engine for serving an abliterated Inkling-2-Mini on a single RTX 5090.

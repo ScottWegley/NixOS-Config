@@ -38,12 +38,14 @@
     esac
   '';
 
-  # preStart: download + hash-verify the pinned model into %h/state/ingine/model.
+  # preStart: download + hash-verify the pinned model into %h/.local/state/ingine/model.
   # Idempotent and resumable — first start pulls ~20 GB, later starts just verify.
+  # Uses an explicit home-relative path (not $STATE_DIRECTORY) so it always matches
+  # the server's --model-dir exactly.
   inginePrestart = pkgs.writeShellScript "ingine-prestart" ''
     set -euo pipefail
     export PATH="${inginePython}/bin:$PATH"
-    python3 "${ingine}/scripts/download_model.py" --model-dir "$STATE_DIRECTORY/model"
+    python3 "${ingine}/scripts/download_model.py" --model-dir "$HOME/.local/state/ingine/model"
   '';
 
   # Tool groups
@@ -157,6 +159,8 @@ in {
     customApps
     # Discord from stable nixpkgs (nixos-25.11) instead of unstable, wrapped for NVIDIA
     [obsStudioWrapper discordWrapper]
+    # Ingine CLI wrapper (start/stop/status/logs)
+    [ingineCmd]
   ];
 
   systemd.user.services.arctis-manager = {
@@ -217,12 +221,14 @@ in {
   # downloads ~20 GB of the pinned model into %h/state/ingine/model (hash-verified),
   # then loads it (~1-3 min, 35-55 GB RAM). API at http://127.0.0.1:8003/v1.
   systemd.user.services.ingine = {
-    Description = "Ingine: abliterated Inkling-2-Mini local inference API (RTX 5090)";
-    Documentation = ["https://github.com/satellitedown/inkling-2-mini-abliterated-ingine"];
+    Unit = {
+      Description = "Ingine: abliterated Inkling-2-Mini local inference API (RTX 5090)";
+      Documentation = ["https://github.com/satellitedown/inkling-2-mini-abliterated-ingine"];
 
-    # On-demand only: no WantedBy, so there is no auto-start symlink.
-    After = ["network-online.target"];
-    Wants = ["network-online.target"];
+      # On-demand only: no WantedBy, so there is no auto-start symlink.
+      After = ["network-online.target"];
+      Wants = ["network-online.target"];
+    };
 
     Service = {
       Type = "simple";
@@ -230,19 +236,19 @@ in {
       Restart = "on-failure";
       RestartSec = 10;
 
-      # %h/state/ingine (model + state). First start: preStart downloads ~20 GB and
-      # loads the model — the default TimeoutStartSec kills it mid-download. No timeout
-      # so it converges in one pass.
-      StateDirectory = "ingine";
-      WorkingDirectory = "%S";
+      # Model lives in %h/.local/state/ingine/model (created by the prestart).
+      # First start: preStart downloads ~20 GB and loads the model — the default
+      # TimeoutStartSec kills it mid-download. No timeout so it converges in one pass.
+      # Uses an explicit home-relative path (%h) rather than %S, which on this system
+      # expands to the base state dir without the "ingine" subdirectory.
       TimeoutStartSec = "0";
 
       ExecStartPre = "${inginePrestart}";
       ExecStart =
         "${ingine}/bin/ingine-serve"
         + " --engine"
-        + " --model-dir %S/model"
-        + " --ablation %S/model/inkling-2-mini-abliterated.safetensors"
+        + " --model-dir %h/.local/state/ingine/model"
+        + " --ablation %h/.local/state/ingine/model/inkling-2-mini-abliterated.safetensors"
         + " --host 127.0.0.1"
         + " --port 8003"
         + " --max-ctx 262144"
