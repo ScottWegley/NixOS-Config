@@ -76,23 +76,6 @@
         "type": "github"
       }
     },
-    "llama-pinned": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1789891691,
-        "narHash": "sha256-SRGoXa+4ACBCB3eaG9XFYhMN1i0FyPEy9Rrer+dFGYI=",
-        "owner": "ggml-org",
-        "repo": "llama.cpp",
-        "rev": "3cf03257f219afbe7334045ff7c6a06ac68c627d",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ggml-org",
-        "repo": "llama.cpp",
-        "rev": "3cf03257f219afbe7334045ff7c6a06ac68c627d",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1793876309,
@@ -151,10 +134,8 @@
       "inputs": {
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
-        "llama-pinned": "llama-pinned",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-stable": "nixpkgs-stable",
-        "strata": "strata"
+        "nixpkgs-stable": "nixpkgs-stable"
       }
     },
     "rust-overlay": {
@@ -175,23 +156,6 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "type": "github"
-      }
-    },
-    "strata": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1791636577,
-        "narHash": "sha256-FPwm4cuGTFiXgWkK5eTcfD9VIrH/OnVZiG6ToQFOfMQ=",
-        "owner": "Niko1221",
-        "repo": "Strata",
-        "rev": "61b3fb5dd3f1e8ec09cf7e4e05208bc6d3c46406",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Niko1221",
-        "repo": "Strata",
-        "rev": "61b3fb5dd3f1e8ec09cf7e4e05208bc6d3c46406",
         "type": "github"
       }
     }

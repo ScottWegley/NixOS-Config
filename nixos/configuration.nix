@@ -113,24 +113,6 @@ in {
     package = pkgs.mlocate;
   };
 
-  # Strata: local Qwen3.8-Flash-Next inference API (RTX 5090 / sm_120).
-  # Context: tuned down from 262144 (256K) to 131072 (128K) after a blackscreen
-  # on Nov 06. At 256K the GPU's VRAM was exhausted by the expert cache (~24 GB of
-  # 32 GB) plus KV/activation memory during long agentic conversations, so the
-  # display driver (nvidia-drm) could not allocate its framebuffer ("Failed to
-  # allocate NVKMS memory for GEM object") and the GPU hung -> blackscreen.
-  # 128K halves that worst-case pressure while still being generous for agentic
-  # work; KV streaming (--kv-resident, auto-added by strata-prefetch for context
-  # >= 64K) keeps only a fraction of the KV cache in VRAM and streams the rest
-  # from RAM. If it blackscreens again, drop to 65536 (64K). MTP speculative
-  # decoding is already enabled by default (--spec 4), giving speed "for free"
-  # without hurting quality. On-demand: no wantedBy, so it does NOT start at boot;
-  # `sudo systemctl start strata`.
-  services.strata = {
-    enable = true;
-    context = 131072;
-  };
-
   # Temporary fix for microsoft/vscode#343101 / NixOS/nixpkgs#573021: nixpkgs
   # installs VS Code's bundled copilot-sdk runtimes without execute permission
   # (mode 0444), so the Copilot Agent Host cannot launch them. This one-shot
