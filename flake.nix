@@ -20,6 +20,15 @@
       url = "github:nix-community/lanzaboote/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # Ingine (satellitedown/inkling-2-mini-abliterated-ingine): the C++/CUDA engine
+    # that serves abliterated Inkling-2-Mini on an RTX 5090. Pinned to a specific
+    # commit so builds are reproducible and we control exactly what runs. To update:
+    # change the commit below, then `nix flake lock --update-input ingine`.
+    ingine = {
+      url = "github:satellitedown/inkling-2-mini-abliterated-ingine/913ee77bde892dfcd9a4e00a1902c6f47ea2d0fb";
+      flake = false;
+    };
   };
 
   outputs = inputs @ {
@@ -27,6 +36,7 @@
     nixpkgs,
     home-manager,
     lanzaboote,
+    ingine,
     ...
   }: let
     # System-wide identity settings
@@ -41,6 +51,20 @@
     forAllSystems = nixpkgs.lib.genAttrs systems;
   in {
     formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.alejandra);
+
+    # Ingine: build the C++/CUDA engine from our own pkgs/ definition, exposing it
+    # so it can be built/tested independently and consumed by the home-manager service.
+    packages = forAllSystems (system: let
+      pkgs = import nixpkgs {
+        inherit system;
+        config.allowUnfree = true;
+      };
+    in {
+      ingine-serve = pkgs.callPackage ./pkgs/ingine.nix {
+        inherit pkgs;
+        ingineSrc = inputs.ingine;
+      };
+    });
 
     nixosConfigurations = {
       TERRA-NIXOS = nixpkgs.lib.nixosSystem {

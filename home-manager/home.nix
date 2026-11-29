@@ -2,12 +2,49 @@
   pkgs,
   bizhawk,
   userName,
+  inputs,
   ...
 }: let
   # Custom packages
   linuxArctisManager = pkgs.callPackage ../pkgs/linuxArctisManager.nix {};
   pkhex = pkgs.callPackage ../pkgs/pkhex.nix {};
   helium = pkgs.callPackage ../pkgs/helium.nix {};
+
+  # Ingine: C++/CUDA engine serving abliterated Inkling-2-Mini on the RTX 5090.
+  # Built from our own pkgs/ definition (see flake.nix); the ~20 GB model is
+  # downloaded hash-verified into the user's home dir at first start, not baked
+  # into the Nix store.
+  ingine = pkgs.callPackage ../pkgs/ingine.nix {
+    inherit pkgs;
+    ingineSrc = inputs.ingine;
+  };
+
+  # Python env for the hash-verified model downloader (download_model.py).
+  inginePython = pkgs.python3.withPackages (ps: [ ps.huggingface-hub ]);
+
+  # Minimal CLI wrapper around the systemd user unit `ingine`. (No ${...} shell
+  # parameter expansion here — Nix would treat it as string interpolation.)
+  ingineCmd = pkgs.writeShellScriptBin "ingine" ''
+    cmd="$1"
+    case "$cmd" in
+      start)
+        systemctl --user start ingine
+        echo "API: http://127.0.0.1:8003/v1 (model inkling-2-mini-abliterated)"
+        ;;
+      stop) exec systemctl --user stop ingine ;;
+      status) exec systemctl --user status ingine ;;
+      logs) exec journalctl --user -u ingine "$2" ;;
+      *) echo "Usage: ingine {start|stop|status|logs [-f]}"; exit 1; ;;
+    esac
+  '';
+
+  # preStart: download + hash-verify the pinned model into %h/state/ingine/model.
+  # Idempotent and resumable — first start pulls ~20 GB, later starts just verify.
+  inginePrestart = pkgs.writeShellScript "ingine-prestart" ''
+    set -euo pipefail
+    export PATH="${inginePython}/bin:$PATH"
+    python3 "${ingine}/scripts/download_model.py" --model-dir "$STATE_DIRECTORY/model"
+  '';
 
   # Tool groups
   coreTools = with pkgs; [
@@ -173,6 +210,53 @@ in {
       RemainAfterExit = "no";
     };
     Install.WantedBy = ["graphical-session.target"];
+  };
+
+  # Ingine: local OpenAI-compatible API for abliterated Inkling-2-Mini on the
+  # RTX 5090 (sm_120a). On-demand only: no WantedBy, so it does NOT start at boot.
+  # Start/stop like an app with `ingine start` / `ingine stop`. First start
+  # downloads ~20 GB of the pinned model into %h/state/ingine/model (hash-verified),
+  # then loads it (~1-3 min, 35-55 GB RAM). API at http://127.0.0.1:8003/v1.
+  systemd.user.services.ingine = {
+    Description = "Ingine: abliterated Inkling-2-Mini local inference API (RTX 5090)";
+    Documentation = ["https://github.com/satellitedown/inkling-2-mini-abliterated-ingine"];
+
+    # On-demand only: no WantedBy, so there is no auto-start symlink.
+    After = ["network-online.target"];
+    Wants = ["network-online.target"];
+
+    Service = {
+      Type = "simple";
+      UMask = "0077";
+      Restart = "on-failure";
+      RestartSec = 10;
+
+      # %h/state/ingine (model + state). First start: preStart downloads ~20 GB and
+      # loads the model — the default TimeoutStartSec kills it mid-download. No timeout
+      # so it converges in one pass.
+      StateDirectory = "ingine";
+      WorkingDirectory = "%S";
+      TimeoutStartSec = "0";
+
+      ExecStartPre = "${inginePrestart}";
+      ExecStart = "${ingine}/bin/ingine-serve"
+        + " --engine"
+        + " --model-dir %S/model"
+        + " --ablation %S/model/inkling-2-mini-abliterated.safetensors"
+        + " --host 127.0.0.1"
+        + " --port 8003"
+        + " --max-ctx 262144"
+        + " --dense-fp8"
+        + " --kv-fp8"
+        + " --spec"
+        + " --spec-threshold 0.8"
+        + " --model-id inkling-2-mini-abliterated";
+
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = false;   # StateDirectory lives under %h/state/ingine
+      PrivateTmp = true;
+    };
   };
 
   programs.git.enable = true;
