@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 #
-# update.sh — Update flake inputs, rebuild the system, and diff package closures.
+# update.sh — Update flake inputs, inspect the changes, and (optionally) switch.
 #
 # Workflow:
 #   1. Capture store paths of the current system closure (/run/current-system)
 #   2. nix flake update          (moves flake.lock to latest input revisions)
-#   3. nixos-rebuild switch      (build + activate the new system)
-#   4. Capture store paths of the new system closure
-#   5. Diff before/after and print a summary
+#   3. Show what changed in flake.lock (inspect before committing)
+#   4. [confirm] nixos-rebuild switch   (only if you type yes, or --switch is passed)
+#   5. Capture new closure and diff before/after
 #
-# Usage: sudo ./update.sh
+# Usage:
+#   sudo ./update.sh                 # update + inspect; ask before switching
+#   sudo ./update.sh --switch        # update + inspect + switch in one go (no prompt)
+#
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then
@@ -17,6 +20,15 @@ if [[ $EUID -ne 0 ]]; then
   echo "Run it as: sudo $0" >&2
   exit 1
 fi
+
+# --switch / -s : skip the confirmation prompt and switch immediately.
+do_switch=false
+for arg in "$@"; do
+  case "$arg" in
+    --switch|-s) do_switch=true ;;
+    *) echo "Unknown option: $arg" >&2; exit 1 ;;
+  esac
+done
 
 FLAKE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SYSTEM_PROFILE="/run/current-system"
@@ -39,19 +51,37 @@ echo "      $(wc -l < "$BEFORE") store paths in current system"
 echo "==> [2/5] Updating flake inputs (nix flake update)..."
 nix flake update --flake "$FLAKE_DIR"
 
+echo "==> [3/5] Inspecting lockfile changes vs HEAD..."
 if [[ -d "$FLAKE_DIR/.git" ]]; then
-  echo "      Lockfile changes vs HEAD:"
-  git -C "$FLAKE_DIR" diff --stat flake.lock | sed 's/^/        /' || true
+  if git -C "$FLAKE_DIR" diff --stat flake.lock | grep -q .; then
+    git -C "$FLAKE_DIR" diff flake.lock | sed 's/^/        /' | head -n "$MAX_LIST"
+    echo "      (full lockfile diff: $(git -C "$FLAKE_DIR" diff flake.lock | wc -l) lines)"
+  else
+    echo "      No changes to flake.lock."
+  fi
+else
+  echo "      Not a git repo; skipping lockfile diff."
 fi
 
-echo "==> [3/5] Rebuilding system (nixos-rebuild switch)..."
+echo
+if [[ $do_switch == true ]]; then
+  echo "==> [4/5] Switching (auto, --switch)..."
+else
+  read -r -p "Switch to the new system now? [y/N] " ans
+  case "${ans,,}" in
+    y|yes) ;;
+    *) echo "Aborting — no switch performed. Review the diff above, then re-run with --switch."; exit 0 ;;
+  esac
+fi
+
+echo "==> [5/5] Rebuilding system (nixos-rebuild switch)..."
 nixos-rebuild switch --flake "$FLAKE_DIR"
 
-echo "==> [4/5] Capturing new system closure..."
+echo "==> Capturing new system closure..."
 nix path-info -r "$SYSTEM_PROFILE" | sort > "$AFTER"
 echo "      $(wc -l < "$AFTER") store paths in new system"
 
-echo "==> [5/5] Diffing closures..."
+echo "==> Diffing closures..."
 diff "$BEFORE" "$AFTER" > "$DIFF_OUT" || true   # diff exits 1 when files differ
 
 # Count per unique package name (strip the store hash), so a single package

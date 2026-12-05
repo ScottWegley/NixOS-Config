@@ -38,14 +38,14 @@
     esac
   '';
 
-  # preStart: download + hash-verify the pinned model into %h/.local/state/ingine/model.
+  # preStart: download + hash-verify the pinned model into $STATE_DIRECTORY/model.
   # Idempotent and resumable — first start pulls ~20 GB, later starts just verify.
-  # Uses an explicit home-relative path (not $STATE_DIRECTORY) so it always matches
-  # the server's --model-dir exactly.
+  # Uses $STATE_DIRECTORY (set by StateDirectory=ingine) so it always matches the
+  # server's --model-dir %S/model exactly.
   inginePrestart = pkgs.writeShellScript "ingine-prestart" ''
     set -euo pipefail
     export PATH="${inginePython}/bin:$PATH"
-    python3 "${ingine}/scripts/download_model.py" --model-dir "$HOME/.local/state/ingine/model"
+    python3 "${ingine}/scripts/download_model.py" --model-dir "$STATE_DIRECTORY/model"
   '';
 
   # Tool groups
@@ -94,13 +94,6 @@
     export __NV_DISABLE_EXPLICIT_SYNC=1
     exec ${pkgs.obs-studio}/bin/obs "$@"
   '';
-
-  # Workaround for NVIDIA explicit-sync rendering bug (frozen/stale video,
-  # e.g. Discord screen shares) on X11 with the proprietary driver.
-  discordWrapper = pkgs.writeShellScriptBin "discord" ''
-    export __NV_DISABLE_EXPLICIT_SYNC=1
-    exec ${pkgs.discord}/bin/discord "$@"
-  '';
 in {
   imports = [
     # ./nvim.nix
@@ -112,20 +105,11 @@ in {
   };
 
   # The wrappers above replace the packaged binaries, so the .desktop files
-  # shipped inside pkgs.discord / pkgs.obs-studio (Exec=Discord / Exec=obs)
-  # are never installed. Register our own entries pointing at the wrappers.
+  # shipped inside pkgs.obs-studio (Exec=obs) are never installed. Register our
+  # own entry pointing at the wrapper. Discord uses the overlated `pkgs.discord`
+  # (unstable + overlay); it does not install a .desktop file, so we register
+  # one in nixos/configuration.nix (discord.desktop).
   xdg.desktopEntries = {
-    discord = {
-      name = "Discord";
-      genericName = "Instant Messenger";
-      comment = "All-in-one cross-platform voice and text chat for gamers";
-      exec = "${discordWrapper}/bin/discord %U";
-      icon = "${pkgs.discord}/share/icons/hicolor/256x256/apps/discord.png";
-      categories = ["Network" "InstantMessaging"];
-      mimeType = ["x-scheme-handler/discord"];
-      settings.StartupWMClass = "discord";
-    };
-
     obs-studio = {
       name = "OBS Studio";
       genericName = "Streaming/Recording Software";
@@ -154,8 +138,7 @@ in {
     media
     userTools
     customApps
-    # Discord from stable nixpkgs (nixos-25.11) instead of unstable, wrapped for NVIDIA
-    [obsStudioWrapper discordWrapper]
+    [obsStudioWrapper]
     # Ingine CLI wrapper (start/stop/status/logs)
     [ingineCmd]
   ];
@@ -233,19 +216,22 @@ in {
       Restart = "on-failure";
       RestartSec = 10;
 
-      # Model lives in %h/.local/state/ingine/model (created by the prestart).
-      # First start: preStart downloads ~20 GB and loads the model — the default
-      # TimeoutStartSec kills it mid-download. No timeout so it converges in one pass.
-      # Uses an explicit home-relative path (%h) rather than %S, which on this system
-      # expands to the base state dir without the "ingine" subdirectory.
+      # Model lives in $STATE_DIRECTORY/model (created by the prestart). With
+      # StateDirectory=ingine, %S expands to /home/scott/.local/state/ingine and is
+      # writable even under ProtectSystem=strict. First start downloads ~20 GB and
+      # loads the model; no timeout so it converges in one pass.
       TimeoutStartSec = "0";
+
+      # Carve a writable state dir out of ProtectSystem=strict. %S expands to
+      # /home/scott/.local/state/ingine, so the model lives in %S/model.
+      StateDirectory = "ingine";
 
       ExecStartPre = "${inginePrestart}";
       ExecStart =
         "${ingine}/bin/ingine-serve"
         + " --engine"
-        + " --model-dir %h/.local/state/ingine/model"
-        + " --ablation %h/.local/state/ingine/model/inkling-2-mini-abliterated.safetensors"
+        + " --model-dir %S/model"
+        + " --ablation %S/model/inkling-2-mini-abliterated.safetensors"
         + " --host 127.0.0.1"
         + " --port 8003"
         + " --max-ctx 262144"

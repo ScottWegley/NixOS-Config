@@ -36,7 +36,7 @@ A local, OpenAI-/Anthropic-compatible API for **abliterated Inkling-2-Mini** (12
 **What it is in this config:**
 - The engine is built from source by [pkgs/ingine.nix](./pkgs/ingine.nix) (exposed as the `ingine-serve` flake package).
 - A systemd **user** service, `ingine`, defined in [home-manager/home.nix](./home-manager/home.nix).
-- The ~20 GB pinned model is downloaded hash-verified into `%h/state/ingine/model` on first start (not baked into the Nix store), so it survives GC and updates.
+- The ~20 GB pinned model is downloaded hash-verified into `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`) on first start (not baked into the Nix store), so it survives GC and updates.
 
 **Commands** (the `ingine` CLI is a thin wrapper around the user unit):
 ```
@@ -64,7 +64,7 @@ curl -s http://127.0.0.1:8003/v1/chat/completions \
 **Tuning (env vars, set in `~/.config/ingine/env` or exported):**
 | Var | Default | Notes |
 |---|---|---|
-| `INGINE_MODEL_DIR` | `%h/state/ingine/model` | Point at an existing download to reuse it |
+| `INGINE_MODEL_DIR` | `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`) | Point at an existing download to reuse it |
 | `INGINE_ABLATION` | `<model dir>/inkling-2-mini-abliterated.safetensors` | Set empty (`INGINE_ABLATION=`) to serve the original model as `inkling-2-mini` |
 | `HOST`, `PORT` | `127.0.0.1`, `8003` | Keep on loopback; no auth is enforced |
 | `INGINE_CTX` | `262144` | Lower it to leave GPU memory for other programs |
@@ -74,16 +74,15 @@ curl -s http://127.0.0.1:8003/v1/chat/completions \
 **Notes / removal:**
 - On-demand only: no `WantedBy`, so it does **not** start at boot. Stop it before anything else that needs the GPU (e.g. gaming) — only one copy of the model fits on a 32 GB card.
 - Requires an NVIDIA driver for CUDA 13 (580+). If you switch NixOS generations and `nvidia-smi` reports a "Driver/library version mismatch", **reboot** before starting ingine so the kernel module matches the userspace libs.
-- To disable: set the service off or remove it from [home-manager/home.nix](./home-manager/home.nix). The model lives in `%h/state/ingine/model` (delete that folder to free ~20 GB).
+- To disable: set the service off or remove it from [home-manager/home.nix](./home-manager/home.nix). The model lives in `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`; delete that folder to free ~20 GB).
 
 ## Non-Standard Configs & Workarounds
 
 Local deviations from stock nixpkgs. **Keep this section current** — every workaround has a removal condition, and after each `nix flake update` you should check whether any of them can be deleted before rebuilding.
 
-### VS Code copilot-sdk runtimes lack execute permission
-- **Issue:** [microsoft/vscode#343101](https://github.com/microsoft/vscode/issues/343101) / [NixOS/nixpkgs#573021](https://github.com/NixOS/nixpkgs/issues/573021). nixpkgs installs VS Code's bundled `copilot-sdk-linux-x64` runtimes as mode `0444`, so the Copilot Agent Host can't launch them ("Cannot call write after a stream was destroyed").
-- **Workaround:** A boot-time one-shot systemd service, `copilot-runtime-fix` (defined in [nixos/configuration.nix](./nixos/configuration.nix)), copies each `/nix/store/*copilot-sdk-linux-x64*.../copilot-runtime` to a temp file, makes it executable, and bind-mounts that over the original.
-- **Removal condition:** Delete the service once nixpkgs ships VS Code with executable runtimes (or an overlay fixes it). Re-run after a rebuild via `sudo systemctl restart copilot-runtime-fix`.
+### Ingine model download fails under ProtectSystem=strict
+- **Issue:** The `ingine` user service ran with `ProtectSystem=strict` (whole FS read-only except /dev,/proc,/sys) but had no writable state directory, so the hash-verified ~20 GB model download into `%h/.local/state/ingine/model` failed.
+- **Fix:** Added `StateDirectory = "ingine";` to the service and switched all model paths from `%h/.local/state/ingine/model` to `%S/model` (which expands to `/home/scott/.local/state/ingine`). The prestart now uses `$STATE_DIRECTORY/model`. Verified writable under the full sandbox combo (`ProtectSystem=strict`, `ProtectHome=false`, `PrivateTmp=true`, `NoNewPrivileges=true`, `UMask=0077`).
 
 ## Structure
 
@@ -133,7 +132,7 @@ User-level configuration managed by Home Manager (running as a NixOS module).  U
 ### `overlays/default.nix`
 Defines three overlays; `modifications` and `stable-packages` are applied in both `nixos/configuration.nix` and the flake's Home Manager pkgs:
 - `additions` — Exposes custom packages from the `pkgs/` directory.
-- `modifications` — Overrides existing nixpkgs packages (currently empty; see [Non-Standard Configs & Workarounds](#non-standard-configs--workarounds) for history).
+- `modifications` — Overrides existing nixpkgs packages. Currently overrides `discord` to fix its updater (`disable-breaking-updates.py`) and stage-modules handling, and patches `build_info.json`.
 - `stable-packages` — Makes `nixpkgs-stable` available as `pkgs.stable` for version rollback.
 
 ### `pkgs/default.nix`
