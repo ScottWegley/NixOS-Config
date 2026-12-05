@@ -158,9 +158,10 @@ in {
     options = ["nofail" "x-systemd.automount" "x-systemd.device-timeout=5s"];
   };
 
-  users.users.root = {
-    hashedPassword = "$6$2fub6/mLuccjczvb$PIU0fYWodOCM5DsyMHQmKAx9DtPDjSOeB5dwodbogJYBt6M8hmIhAaMImeE8GjUQJHlYupVonqAYBBarYtCj00";
-  };
+  # Root's password is intentionally NOT managed by NixOS. With users.mutableUsers
+  # defaulting to true, the live /etc/shadow entry is preserved across rebuilds and
+  # can be changed with `passwd root`. The hash was removed from config and rotated;
+  # the current value lives outside this repo (see ~/.secrets/root-password.txt).
 
   services.udev.packages = with pkgs; [game-devices-udev-rules];
   # Disable the PCIE combo bluetooth adapter in favor of USB bluetooth adapter.
