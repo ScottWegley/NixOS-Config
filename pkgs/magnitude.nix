@@ -16,7 +16,6 @@
 # Runtime dependencies: only glibc (no external shared libraries), so no buildInputs
 # are needed. `autoPatchelfHook` patches RPATH for all four binaries, matching the
 # pattern used by helium.nix.
-
 {
   stdenvNoCC,
   lib,
@@ -24,7 +23,6 @@
   makeWrapper,
   autoPatchelfHook,
 }:
-
 stdenvNoCC.mkDerivation rec {
   pname = "magnitude";
   version = "0.3.29";
@@ -83,8 +81,8 @@ stdenvNoCC.mkDerivation rec {
   meta = with lib; {
     description = "Magnitude: open-source local inference engine that spreads models across GPU, RAM, and SSD";
     homepage = "https://github.com/magnitudedev/magnitude";
-    license = licenses.apache-2.0;
-    platforms = [ "x86_64-linux" ];
+    license = licenses.apache-2 .0;
+    platforms = ["x86_64-linux"];
     mainProgram = "magnitude";
   };
 }
