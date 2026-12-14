@@ -139,14 +139,15 @@ in {
     package = pkgs.mlocate;
   };
 
-  # Magnitude Desktop's native addon (adoptInstallationLease) requires fd 9 to
-  # point at /var/lib/magnitude-desktop/installation.lock, which must be a
-  # regular file owned by root with no write bits. Create it as root at boot,
-  # mirroring the upstream .deb preinst.
-  systemd.tmpfiles.rules = [
-    "d /var/lib/magnitude-desktop 0755 root root -"
-    "f /var/lib/magnitude-desktop/installation.lock 0444 root root -"
-  ];
+  # Docker + NVIDIA Container Toolkit so Magnitude runs in a container with GPU.
+  virtualisation.docker.enable = true;
+  hardware.nvidia-container-toolkit = {
+    enable = true;
+    # The NVIDIA driver is already installed and loaded (nvidia modules present,
+    # nvidia-smi works) but not declared via the standard NixOS options, so tell
+    # the toolkit to skip its driver assertion.
+    suppressNvidiaDriverAssertion = true;
+  };
 
 
   fileSystems."/mnt/nix-extra" = {
