@@ -64,6 +64,12 @@
         inherit pkgs;
         ingineSrc = inputs.ingine;
       };
+
+      # Magnitude: CLI-only local inference engine (see pkgs/magnitude.nix).
+      magnitude = pkgs.callPackage ./pkgs/magnitude.nix {};
+
+      # FloorP: privacy-focused Firefox-based browser (binary release, see floorp.nix).
+      floorp = pkgs.callPackage ./pkgs/floorp.nix {};
     });
 
     nixosConfigurations = {

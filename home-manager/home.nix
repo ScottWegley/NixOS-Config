@@ -9,6 +9,7 @@
   linuxArctisManager = pkgs.callPackage ../pkgs/linuxArctisManager.nix {};
   pkhex = pkgs.callPackage ../pkgs/pkhex.nix {};
   helium = pkgs.callPackage ../pkgs/helium.nix {};
+  floorp = pkgs.callPackage ../pkgs/floorp.nix {};
 
   # Ingine: C++/CUDA engine serving abliterated Inkling-2-Mini on the RTX 5090.
   # Built from our own pkgs/ definition (see flake.nix); the ~20 GB model is
@@ -48,6 +49,28 @@
     python3 "${ingine}/scripts/download_model.py" --model-dir "$STATE_DIRECTORY/model"
   '';
 
+  # Magnitude: open-source local inference engine that spreads models across GPU,
+  # RAM, and SSD. The CLI-only release is packaged in pkgs/magnitude.nix; it lives
+  # entirely under the Nix store except for user data (models, chats, settings),
+  # which goes into %h/state/magnitude via StateDirectory + MAGNITUDE_DEV_DATA_DIR.
+  magnitude = pkgs.callPackage ../pkgs/magnitude.nix {};
+
+  # Minimal CLI wrapper around the systemd user unit `magnitude`. (No ${...} shell
+  # parameter expansion here — Nix would treat it as string interpolation.)
+  magnitudeCmd = pkgs.writeShellScriptBin "magnitude-cmd" ''
+    cmd="$1"
+    case "$cmd" in
+      start)
+        systemctl --user start magnitude
+        echo "API: http://127.0.0.1:10100/inference/v1 (app at http://127.0.0.1:10100)"
+        ;;
+      stop) exec systemctl --user stop magnitude ;;
+      status) exec systemctl --user status magnitude ;;
+      logs) exec journalctl --user -u magnitude "$2" ;;
+      *) echo "Usage: magnitude-cmd {start|stop|status|logs [-f]}"; exit 1; ;;
+    esac
+  '';
+
   # Tool groups
   coreTools = with pkgs; [
     alejandra
@@ -58,7 +81,7 @@
   ];
 
   browsers = [
-    pkgs.floorp-bin
+    floorp
     helium
   ];
 
@@ -141,6 +164,9 @@ in {
     [obsStudioWrapper]
     # Ingine CLI wrapper (start/stop/status/logs)
     [ingineCmd]
+
+    # Magnitude: local inference engine + its start/stop/status/logs wrapper
+    [magnitude magnitudeCmd]
   ];
 
   systemd.user.services.arctis-manager = {
@@ -244,6 +270,47 @@ in {
       NoNewPrivileges = true;
       ProtectSystem = "strict";
       ProtectHome = false; # StateDirectory lives under %h/state/ingine
+      PrivateTmp = true;
+    };
+  };
+
+  # Magnitude: local inference server (OpenAI-compatible API at :10100). On-demand
+  # only: no WantedBy, so it does NOT start at boot. Start/stop like an app with
+  # `magnitude-cmd start` / `magnitude-cmd stop`. User data (models, chats, settings)
+  # lives in %h/state/magnitude via StateDirectory + MAGNITUDE_DEV_DATA_DIR.
+  systemd.user.services.magnitude = {
+    Unit = {
+      Description = "Magnitude: local inference engine (GPU/RAM/SSD streaming)";
+      Documentation = ["https://github.com/magnitudedev/magnitude"];
+
+      # On-demand only: no WantedBy, so there is no auto-start symlink.
+      After = ["network-online.target"];
+      Wants = ["network-online.target"];
+    };
+
+    Service = {
+      Type = "simple";
+      UMask = "0077";
+      Restart = "on-failure";
+      RestartSec = 10;
+
+      # No timeout cap: first serve profiles the machine and may take a while.
+      TimeoutStartSec = "0";
+
+      # Carve a writable state dir out of ProtectSystem=strict. %S expands to
+      # /home/scott/.local/state/magnitude, which is writable even under
+      # ProtectSystem=strict. MAGNITUDE_DEV_DATA_DIR points Magnitude's base data
+      # directory (config.json, models, chats) there.
+      StateDirectory = "magnitude";
+      Environment = ["MAGNITUDE_DEV_DATA_DIR=%S"];
+
+      # Single command string (systemd ExecStart). Two adjacent Nix strings would
+      # be parsed as a function call, so the full command must be one string.
+      ExecStart = "${magnitude}/bin/magnitude serve";
+
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = false; # StateDirectory lives under %h/state/magnitude
       PrivateTmp = true;
     };
   };
