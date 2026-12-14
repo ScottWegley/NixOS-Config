@@ -139,6 +139,15 @@ in {
     package = pkgs.mlocate;
   };
 
+  # Magnitude Desktop's native addon (adoptInstallationLease) requires fd 9 to
+  # point at /var/lib/magnitude-desktop/installation.lock, which must be a
+  # regular file owned by root with no write bits. Create it as root at boot,
+  # mirroring the upstream .deb preinst.
+  systemd.tmpfiles.rules = [
+    "d /var/lib/magnitude-desktop 0755 root root -"
+    "f /var/lib/magnitude-desktop/installation.lock 0444 root root -"
+  ];
+
 
   fileSystems."/mnt/nix-extra" = {
     device = "/dev/disk/by-uuid/976723e9-8d65-4359-8b72-b1cfdc3e0a8e";

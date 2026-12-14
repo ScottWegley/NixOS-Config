@@ -68,6 +68,10 @@
       # Magnitude: CLI-only local inference engine (see pkgs/magnitude.nix).
       magnitude = pkgs.callPackage ./pkgs/magnitude.nix {};
 
+      # Magnitude Desktop: Electron-based GUI for the local inference engine
+      # (binary .deb release, see pkgs/magnitude-desktop.nix).
+      magnitude-desktop = pkgs.callPackage ./pkgs/magnitude-desktop.nix {};
+
       # FloorP: privacy-focused Firefox-based browser (binary release, see floorp.nix).
       floorp = pkgs.callPackage ./pkgs/floorp.nix {};
     });

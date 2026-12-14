@@ -10,6 +10,7 @@
   pkhex = pkgs.callPackage ../pkgs/pkhex.nix {};
   helium = pkgs.callPackage ../pkgs/helium.nix {};
   floorp = pkgs.callPackage ../pkgs/floorp.nix {};
+  magnitudeDesktop = pkgs.callPackage ../pkgs/magnitude-desktop.nix {};
 
   # Ingine: C++/CUDA engine serving abliterated Inkling-2-Mini on the RTX 5090.
   # Built from our own pkgs/ definition (see flake.nix); the ~20 GB model is
@@ -167,6 +168,9 @@ in {
 
     # Magnitude: local inference engine + its start/stop/status/logs wrapper
     [magnitude magnitudeCmd]
+
+    # Magnitude Desktop: Electron-based GUI for the local inference engine
+    [magnitudeDesktop]
   ];
 
   systemd.user.services.arctis-manager = {
