@@ -17,6 +17,7 @@
   copyDesktopItems,
   makeDesktopItem,
   autoPatchelfHook,
+  patchelfUnstable,
   # Runtime libraries for the bundled Firefox/Chromium-style GUI stack
   alsa-lib,
   at-spi2-atk,
@@ -72,7 +73,13 @@ stdenv.mkDerivation rec {
     makeWrapper
     copyDesktopItems
     autoPatchelfHook
+    patchelfUnstable
   ];
+
+  # Firefox uses "relrhack" to manually process relocations from a fixed offset.
+  # Without --no-clobber-old-sections, patchelf clobbers the old sections that
+  # relrhack relies on and FloorP segfaults in a constructor during dlopen.
+  patchelfFlags = ["--no-clobber-old-sections"];
 
   buildInputs = [
     alsa-lib
