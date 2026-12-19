@@ -7,5 +7,8 @@
     ./networking.nix
     ./desktop.nix
     ./rdp.nix
+    ./nix.nix
+    ./user.nix
+    ./mounts.nix
   ];
 }

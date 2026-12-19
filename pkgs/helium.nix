@@ -1,4 +1,5 @@
 {
+  pkgs,
   stdenv,
   lib,
   fetchurl,
@@ -6,50 +7,7 @@
   makeDesktopItem,
   copyDesktopItems,
   autoPatchelfHook,
-
-  # Runtime libraries for the bundled Chromium build
-  alsa-lib,
-  at-spi2-atk,
-  at-spi2-core,
-  atk,
-  cairo,
-  cups,
-  dbus,
-  expat,
-  fontconfig,
-  freetype,
-  gdk-pixbuf,
-  glib,
-  gtk3,
-  libGL,
-  libx11,
-  libxscrnsaver,
-  libxcomposite,
-  libxcursor,
-  libxdamage,
-  libxext,
-  libxfixes,
-  libxi,
-  libxrandr,
-  libxrender,
-  libxtst,
-  libdrm,
-  libgbm,
-  libpulseaudio,
-  libxcb,
-  libxkbcommon,
-  mesa,
-  nspr,
-  nss,
-  pango,
-  pipewire,
-  systemd,
-  vulkan-loader,
-  wayland,
-  libxshmfence,
-  libuuid,
 }:
-
 stdenv.mkDerivation rec {
   pname = "helium";
   version = "0.17.2.1";
@@ -65,48 +23,9 @@ stdenv.mkDerivation rec {
     autoPatchelfHook
   ];
 
-  buildInputs = [
-    alsa-lib
-    at-spi2-atk
-    at-spi2-core
-    atk
-    cairo
-    cups
-    dbus
-    expat
-    fontconfig
-    freetype
-    gdk-pixbuf
-    glib
-    gtk3
-    libGL
-    libx11
-    libxscrnsaver
-    libxcomposite
-    libxcursor
-    libxdamage
-    libxext
-    libxfixes
-    libxi
-    libxrandr
-    libxrender
-    libxtst
-    libdrm
-    libgbm
-    libpulseaudio
-    libxcb
-    libxkbcommon
-    mesa
-    nspr
-    nss
-    pango
-    pipewire
-    systemd
-    vulkan-loader
-    wayland
-    libxshmfence
-    libuuid
-  ];
+  # Runtime libraries for the bundled Chromium build, shared with floorp.nix
+  # (see browser-runtime-libs.nix).
+  buildInputs = pkgs.callPackage ./browser-runtime-libs.nix {};
 
   # The Chromium build bundles its own Qt libraries; ignore the rest.
   autoPatchelfIgnoreMissingDeps = [
@@ -150,7 +69,7 @@ stdenv.mkDerivation rec {
       desktopName = "Helium";
       genericName = "Web Browser";
       comment = "Private, fast, and honest web browser";
-      categories = [ "Network" "WebBrowser" ];
+      categories = ["Network" "WebBrowser"];
       terminal = false;
       mimeTypes = [
         "text/html"
@@ -166,7 +85,7 @@ stdenv.mkDerivation rec {
     description = "Private, fast, and honest web browser";
     homepage = "https://helium.computer/";
     license = licenses.gpl3Only;
-    platforms = [ "x86_64-linux" ];
+    platforms = ["x86_64-linux"];
     mainProgram = "helium";
   };
 }

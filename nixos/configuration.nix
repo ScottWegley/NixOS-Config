@@ -4,8 +4,6 @@
   inputs,
   lib,
   userName,
-  userDescription,
-  hostName,
   ...
 }: let
   hardwareTools = with pkgs; [
@@ -15,24 +13,6 @@
   searchTools = with pkgs; [
     mlocate
   ];
-
-  discordDesktopEntry = pkgs.writeTextFile {
-    name = "discord-desktop-entry";
-    destination = "/share/applications/discord.desktop";
-    text = ''
-      [Desktop Entry]
-      Type=Application
-      Name=Discord
-      GenericName=Instant Messenger
-      Comment=All-in-one cross-platform voice and text chat for gamers
-      Exec=${pkgs.discord}/bin/Discord --url -- %u
-      Icon=discord
-      Terminal=false
-      Categories=Network;InstantMessaging;
-      MimeType=x-scheme-handler/discord;
-      StartupWMClass=discord
-    '';
-  };
 
   miscTools = with pkgs; [
     mgba
@@ -44,9 +24,6 @@
     azahar
     faugus-launcher
     libfaketime
-    # Discord, overlaid (overlays/default.nix) to fix its updater + stage-modules.
-    discord
-    stable.vesktop
   ];
 in {
   imports = [
@@ -60,55 +37,13 @@ in {
   ];
 
   nixpkgs = {
-    overlays = [
-      (import ../overlays {inherit inputs;}).modifications
-      (import ../overlays {inherit inputs;}).stable-packages
-    ];
+    overlays = (import ../overlays {inherit inputs;}).all;
     config = {
       allowUnfree = true;
     };
   };
 
-  nix = let
-    flakeInputs = lib.filterAttrs (_: lib.isType "flake") inputs;
-  in {
-    settings = {
-      # Enable flakes and new 'nix' command
-      experimental-features = ["nix-command" "flakes"];
-      # Opinionated: disable global registry
-      flake-registry = "";
-    };
-    # Opinionated: disable channels
-    channel.enable = false;
-
-    # Opinionated: make flake registry and nix path match flake inputs
-    registry = lib.mapAttrs (_: flake: {inherit flake;}) flakeInputs;
-    nixPath = lib.mapAttrsToList (n: _: "${n}=flake:${n}") flakeInputs;
-
-    # Automatic garbage collection. `--delete-older-than` takes a duration (e.g.
-    # `30d`), not a generation count, so this keeps profiles older than 30 days.
-    # To cap the number of generations instead, run `nix-env --delete-generations +5`
-    # on /run/current-system and /home/scott/.local/state/nix/profiles/profile
-    # (see update.sh).
-    gc = {
-      automatic = true;
-      dates = "weekly";
-      options = "--delete-older-than 30d";
-    };
-  };
-
   boot.kernelPackages = pkgs.linuxPackages_latest;
-
-  users.users.${userName} = {
-    isNormalUser = true;
-    description = userDescription;
-    extraGroups = [
-      "networkmanager"
-      "wheel"
-      "openrazer"
-      "mlocate"
-    ];
-  };
 
   home-manager = {
     useGlobalPkgs = true;
@@ -124,7 +59,6 @@ in {
     hardwareTools
     searchTools
     miscTools
-    [discordDesktopEntry]
   ];
 
   environment.sessionVariables = {
@@ -137,35 +71,6 @@ in {
   services.locate = {
     enable = true;
     package = pkgs.mlocate;
-  };
-
-  # Docker + NVIDIA Container Toolkit so Magnitude runs in a container with GPU.
-  virtualisation.docker.enable = true;
-  hardware.nvidia-container-toolkit = {
-    enable = true;
-    # The NVIDIA driver is already installed and loaded (nvidia modules present,
-    # nvidia-smi works) but not declared via the standard NixOS options, so tell
-    # the toolkit to skip its driver assertion.
-    suppressNvidiaDriverAssertion = true;
-  };
-
-
-  fileSystems."/mnt/nix-extra" = {
-    device = "/dev/disk/by-uuid/976723e9-8d65-4359-8b72-b1cfdc3e0a8e";
-    fsType = "ext4";
-    options = ["nofail" "x-systemd.automount" "x-systemd.device-timeout=5s"];
-  };
-
-  fileSystems."/mnt/windows-data" = {
-    device = "/dev/disk/by-uuid/8A54CE4654CE352B";
-    fsType = "ntfs";
-    options = ["nofail" "x-systemd.automount" "x-systemd.device-timeout=5s"];
-  };
-
-  fileSystems."/mnt/windows-extra" = {
-    device = "/dev/disk/by-uuid/8E0407BA0407A3F5";
-    fsType = "ntfs";
-    options = ["nofail" "x-systemd.automount" "x-systemd.device-timeout=5s"];
   };
 
   # Root's password is intentionally NOT managed by NixOS. With users.mutableUsers
@@ -204,19 +109,9 @@ in {
 
   security.polkit.enable = true;
 
-  # Enable lingering for the main user so user units can run without an
-  # interactive login (keeps the --user systemd instance running).
-  # Necessary for RDP after boot or session termination
-  system.activationScripts.enable-linger = {
-    text = ''
-      # enable linger for the main user; ignore errors if already set
-      /run/current-system/sw/bin/loginctl enable-linger ${toString userName} || true
-    '';
-  };
-
   # Provide a GDM custom.conf. Enable automatic login for the main user.
   # Force it so it wins over the module-provided default file.
-  # Necessary for RDP after boot
+  # Necessary for RDP after boot. (Linger for the main user: core/user.nix.)
   environment.etc."gdm/custom.conf".text = lib.mkForce ''
     [daemon]
     AutomaticLoginEnable=true

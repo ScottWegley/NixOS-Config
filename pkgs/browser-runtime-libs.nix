@@ -1,0 +1,91 @@
+# /pkgs/browser-runtime-libs.nix
+#
+# Shared runtime libraries for the bundled-browser packages (floorp, helium).
+# Both package upstream release tarballs whose binaries resolve their bundled
+# sibling libs via RPATH (autoPatchelfHook), while the same external GUI/X11/
+# audio stack must be provided by nixpkgs at runtime. Consumed via callPackage
+# from floorp.nix and helium.nix — keep this list in sync with what each
+# browser's bundled libs actually need at runtime.
+{
+  alsa-lib,
+  at-spi2-atk,
+  at-spi2-core,
+  atk,
+  cairo,
+  cups,
+  dbus,
+  expat,
+  fontconfig,
+  freetype,
+  gdk-pixbuf,
+  glib,
+  gtk3,
+  libGL,
+  libx11,
+  libxscrnsaver,
+  libxcomposite,
+  libxcursor,
+  libxdamage,
+  libxext,
+  libxfixes,
+  libxi,
+  libxrandr,
+  libxrender,
+  libxtst,
+  libdrm,
+  libgbm,
+  libpulseaudio,
+  libxcb,
+  libxkbcommon,
+  mesa,
+  nspr,
+  nss,
+  pango,
+  pipewire,
+  systemd,
+  vulkan-loader,
+  wayland,
+  libxshmfence,
+  libuuid,
+}: [
+  alsa-lib
+  at-spi2-atk
+  at-spi2-core
+  atk
+  cairo
+  cups
+  dbus
+  expat
+  fontconfig
+  freetype
+  gdk-pixbuf
+  glib
+  gtk3
+  libGL
+  libx11
+  libxscrnsaver
+  libxcomposite
+  libxcursor
+  libxdamage
+  libxext
+  libxfixes
+  libxi
+  libxrandr
+  libxrender
+  libxtst
+  libdrm
+  libgbm
+  libpulseaudio
+  libxcb
+  libxkbcommon
+  mesa
+  nspr
+  nss
+  pango
+  pipewire
+  systemd
+  vulkan-loader
+  wayland
+  libxshmfence
+  libuuid
+]

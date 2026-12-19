@@ -35,7 +35,7 @@ A local, OpenAI-/Anthropic-compatible API for **abliterated Inkling-2-Mini** (12
 
 **What it is in this config:**
 - The engine is built from source by [pkgs/ingine.nix](./pkgs/ingine.nix) (exposed as the `ingine-serve` flake package).
-- A systemd **user** service, `ingine`, defined in [home-manager/home.nix](./home-manager/home.nix).
+- A systemd **user** service, `ingine`, defined in [home-manager/ingine.nix](./home-manager/ingine.nix).
 - The ~20 GB pinned model is downloaded hash-verified into `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`) on first start (not baked into the Nix store), so it survives GC and updates.
 
 **Commands** (the `ingine` CLI is a thin wrapper around the user unit):
@@ -74,14 +74,14 @@ curl -s http://127.0.0.1:8003/v1/chat/completions \
 **Notes / removal:**
 - On-demand only: no `WantedBy`, so it does **not** start at boot. Stop it before anything else that needs the GPU (e.g. gaming) — only one copy of the model fits on a 32 GB card.
 - Requires an NVIDIA driver for CUDA 13 (580+). If you switch NixOS generations and `nvidia-smi` reports a "Driver/library version mismatch", **reboot** before starting ingine so the kernel module matches the userspace libs.
-- To disable: set the service off or remove it from [home-manager/home.nix](./home-manager/home.nix). The model lives in `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`; delete that folder to free ~20 GB).
+- To disable: set the service off or remove it from [home-manager/ingine.nix](./home-manager/ingine.nix). The model lives in `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`; delete that folder to free ~20 GB).
 
 ### Magnitude (Docker container)
 A local inference engine that spreads models across GPU, RAM, and SSD. It runs as a **Docker container** using the official [`magnitudedev/magnitude`](https://github.com/magnitudedev/magnitude) image — not a NixOS package. This sidesteps the NixOS stub-ld / missing libstdc++ issue that made the ICN inference engine exit 127 when packaged natively (the container has its own glibc + dynamic loader). It serves an OpenAI-/Anthropic-compatible API and a browser app on port `10100`, and uses the RTX 5090 via CUDA.
 
 **What it is in this config:**
 - The engine runs from the official Docker image `magnitudedev/magnitude` (pulled from Docker Hub), launched with GPU passthrough through the NVIDIA Container Toolkit's CDI runtime: `--device nvidia.com/gpu=all`.
-- NixOS enables the container runtime via [nixos/configuration.nix](./nixos/configuration.nix): `virtualisation.docker.enable = true` and `hardware.nvidia-container-toolkit.enable = true` (with `suppressNvidiaDriverAssertion`, since the NVIDIA driver is already installed).
+- NixOS enables the container runtime via [nixos/sysapps/docker.nix](./nixos/sysapps/docker.nix): `virtualisation.docker.enable = true` and `hardware.nvidia-container-toolkit.enable = true` (the toolkit's driver assertion passes via `services.xserver.videoDrivers = ["nvidia"]` in `core/graphics.nix`).
 - All data — models, settings, the network key, and the installation's identity — lives in the Docker named volume `magnitude:/data`.
 
 **Commands:**
@@ -138,7 +138,7 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 The top-level entry point for the entire configuration.  Defines:
 - **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), and `ingine` (pinned C++/CUDA engine source).
 - **Identity variables**: `userName`, `userDescription`, and `hostName` are defined here in one place and passed to all modules via `specialArgs`/`extraSpecialArgs` so they never need to be hardcoded elsewhere.
-- **Outputs**: The formatter (alejandra), the NixOS system configuration for `TERRA-NIXOS`, and the Home Manager configuration for `scott@TERRA-NIXOS`.
+- **Outputs**: The formatter (alejandra), the custom packages (`ingine-serve`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
 
 ### `flake.lock`
 Auto-generated lock file that pins the exact versions of all flake inputs.  This ensures builds are reproducible.  Updated by `nix flake update`.
@@ -146,12 +146,11 @@ Auto-generated lock file that pins the exact versions of all flake inputs.  This
 ### `nixos/configuration.nix`
 The main NixOS module.  Responsible for:
 - Importing `hardware-configuration.nix`, `core/`, `sysapps/`, and the Home Manager NixOS module.
-- Applying overlays and enabling unfree packages.
-- Configuring nix settings (flakes, registry, disabling channels).
-- Defining the user account (using identity variables from `flake.nix`).
-- Configuring Home Manager integration (`useGlobalPkgs`, `useUserPackages`).
-- Declaring system-wide packages and services (OpenRazer, LACT, mlocate, plus misc tools: mgba, python3, uv, melonds).
-- Enabling Docker + the NVIDIA Container Toolkit (`virtualisation.docker.enable`, `hardware.nvidia-container-toolkit.enable`) so Magnitude runs in a container with GPU passthrough.
+- Applying the overlay stack (`overlays/default.nix`'s `all` list) and enabling unfree packages.
+- Configuring Home Manager integration (`useGlobalPkgs`, `useUserPackages`) with the identity variables from `flake.nix`.
+- Declaring the remaining system-wide packages (OpenRazer, mlocate, plus misc tools: mgba, melonds, wine, python3, uv, faugus-launcher, libfaketime) and services (LACT, locate, udev rules, polkit, GDM autologin).
+
+Everything else lives in dedicated modules: nix settings and GC in `core/nix.nix`, the user account (including `linger`) in `core/user.nix`, the extra mounts in `core/mounts.nix`, Docker + the NVIDIA Container Toolkit (for Magnitude) in `sysapps/docker.nix`, and Discord/Vesktop in `sysapps/discord.nix`.
 
 ### `nixos/hardware-configuration.nix`
 Auto-generated by `nixos-generate-config`.  Defines hardware-specific settings like kernel modules, filesystem mounts, and CPU microcode.  **Do not edit by hand** — it may be overwritten by future invocations of `nixos-generate-config`.
@@ -165,34 +164,40 @@ Modularized core system configuration, united by `default.nix` which imports:
 | `desktop.nix` | GNOME desktop environment, GDM display manager, and CUPS printing |
 | `graphics.nix` | Nvidia GPU drivers (open kernel module), X11, and keyboard layout |
 | `locale.nix` | Timezone (America/Phoenix) and locale settings (en_US.UTF-8) |
+| `mounts.nix` | Extra data/Windows drive mounts (`/mnt/nix-extra`, `/mnt/windows-data`, `/mnt/windows-extra`) with automount |
 | `networking.nix` | Hostname, firewall rules, and NetworkManager |
-| `rdp.nix` | Enables GNOME Remote Desktop (RDP) and wires it into the graphical target. The supporting system changes (user linger, GDM autologin) live in `nixos/configuration.nix`. |
+| `nix.nix` | Nix daemon settings, flake registry, and weekly garbage collection |
+| `rdp.nix` | Enables GNOME Remote Desktop (RDP) and wires it into the graphical target. The supporting changes live in `core/user.nix` (linger) and `nixos/configuration.nix` (GDM autologin). |
+| `user.nix` | The main user account, including `linger` so user units run without an interactive login |
 
 ### `sysapps/`
 System-level application configurations that enable NixOS modules (as opposed to user-level apps in Home Manager).  Currently contains:
 - `steam.nix` — Steam with remote play firewall, protontricks, and extest.
+- `docker.nix` — Docker + NVIDIA Container Toolkit so Magnitude runs in a container with GPU.
+- `discord.nix` — Discord (overlaid to fix its updater) and Vesktop (from `pkgs.stable`), plus the discord `.desktop` entry.
 
-### `home-manager/home.nix`
-User-level configuration managed by Home Manager (running as a NixOS module).  Uses `useGlobalPkgs` so it shares the system's nixpkgs instance and overlays.  Manages:
-- **User packages** (grouped in `let` bindings): core tools (alejandra, git, wget, gh, sbctl), browsers (Floorp), communication (Proton Pass, ProtonVPN, Discord, FileZilla), media (Obsidian, qBittorrent, VLC, GParted, Vesktop), utilities (Polychromatic, RazerGenie, QDirStat, Kdenlive, LocalSend, Eden, Dolphin Emu, LM Studio, etc.), custom apps (Linux Arctis Manager), and an OBS Studio wrapper.
-- **Programs**: VS Code, Calibre, Fastfetch, Git, SSH client (with `ssh-agent` service).
-- **User services**: Linux Arctis Manager daemon (`arctis-manager`), a one-shot screen lock after boot/autologin (`lock-after-boot`), and the on-demand Ingine inference API (`ingine`).
+### `home-manager/`
+User-level configuration managed by Home Manager (running as a NixOS module).  Uses `useGlobalPkgs` so it shares the system's nixpkgs instance and overlays.  Split into focused modules:
+- `home.nix` — imports the modules below; sets the programs: VS Code, Calibre, Fastfetch, Git, SSH client (with `ssh-agent` service), and `systemd.user.startServices`.
+- `packages.nix` — **user packages** (grouped in `let` bindings): core tools (alejandra, git, wget, gh, sbctl), browsers (Floorp, Helium), communication (Proton Pass, ProtonVPN, FileZilla), media (Obsidian, qBittorrent, VLC, GParted), utilities (Polychromatic, RazerGenie, QDirStat, Kdenlive, LocalSend, Eden, Dolphin Emu, LM Studio, etc.), custom apps (PokeFinder, Linux Arctis Manager, PKHeX), and the OBS Studio wrapper + desktop entry.
+- `services.nix` — **user services**: the Linux Arctis Manager daemon (`arctis-manager`) and a one-shot screen lock after boot/autologin (`lock-after-boot`).
+- `ingine.nix` — the on-demand **Ingine inference API** (`ingine`): env-driven prestart/launcher scripts, the `ingine` CLI wrapper, and the systemd user service.
 
 ### `overlays/default.nix`
-Defines three overlays; `modifications` and `stable-packages` are applied in both `nixos/configuration.nix` and the flake's Home Manager pkgs:
+Defines three overlays plus an `all` list (the full stack, in application order). `flake.nix` (for the `packages` output) and `nixos/configuration.nix` apply `all`, so both nixpkgs scopes always get the same overlays:
 - `additions` — Exposes custom packages from the `pkgs/` directory.
 - `modifications` — Overrides existing nixpkgs packages. Currently overrides `discord` to fix its updater (`disable-breaking-updates.py`) and stage-modules handling, and patches `build_info.json`.
 - `stable-packages` — Makes `nixpkgs-stable` available as `pkgs.stable` for version rollback.
 
 ### `pkgs/default.nix`
-Custom package definitions.  Currently defines three apps:
+Registry of the custom packages this flake builds. Consumed through the `additions` overlay, so they appear as `pkgs.<name>` in both the NixOS and Home Manager scopes — and in the flake's `packages` output for standalone builds:
 - `linuxArctisManager` — Open-source replacement for SteelSeries GG to manage Arctis headsets on Linux.
 - `pkhex` — PKHeX wrapper; the vendored `PKHeX.exe` must be git-tracked or it won't exist in the flake's store copy (see `.gitignore`).
-- `helium` — Helium hotspots app.
+- `helium` — Helium, a privacy-focused Chromium-based browser (packaged from the upstream binary release).
+- `floorp` — Floorp, a privacy-focused Firefox-based browser (packaged from the upstream binary release).
+- `ingine` — [ingine.nix](./pkgs/ingine.nix): the C++/CUDA engine for abliterated Inkling-2-Mini, built from source against nixpkgs' CUDA 13 toolkit from the pinned `inputs.ingine` source.
 
-Also contains [ingine.nix](./pkgs/ingine.nix) — the C++/CUDA engine for abliterated Inkling-2-Mini, built from source against nixpkgs' CUDA 13 toolkit and consumed directly from `home-manager/home.nix` via `pkgs.callPackage`.
-
-Both are consumed directly from `home-manager/home.nix` via `pkgs.callPackage`.
+`browser-runtime-libs.nix` is a helper (not a package): the shared runtime library list for the bundled-browser packages, consumed via `callPackage` from `floorp.nix` and `helium.nix`.
 
 ## Acknowledgement
 The current configuration borrows from [the nix-starter-configs](https://github.com/Misterio77/nix-starter-configs/tree/main) repo by [Misterio77](https://github.com/Misterio77).  Their repository made it much easier to start configuring my setup.

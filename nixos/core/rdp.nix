@@ -1,7 +1,5 @@
-{pkgs, ...}: {
-  services.displayManager.gdm.enable = true;
-  services.desktopManager.gnome.enable = true;
-
+{...}: {
+  # GDM and GNOME are enabled in core/desktop.nix; here we only wire up RDP.
   services.gnome.gnome-remote-desktop.enable = true;
 
   systemd.services.gnome-remote-desktop = {

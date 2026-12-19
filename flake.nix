@@ -49,25 +49,41 @@
       "x86_64-linux"
     ];
     forAllSystems = nixpkgs.lib.genAttrs systems;
+
+    # The overlay stack, imported once (see overlays/default.nix).
+    ovl = import ./overlays {inherit inputs;};
+
+    # Shared nixpkgs instance for the flake's own outputs (packages, etc.),
+    # with the same overlays as the NixOS configuration (see nixos/configuration.nix).
+    mkPkgs = system:
+      import nixpkgs {
+        inherit system;
+        config.allowUnfree = true;
+        overlays = ovl.all;
+      };
   in {
     formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.alejandra);
 
-    # Ingine: build the C++/CUDA engine from our own pkgs/ definition, exposing it
-    # so it can be built/tested independently and consumed by the home-manager service.
+    # Custom packages, exposed so they can be built/tested independently.
+    # (The NixOS and Home Manager scopes get these through the `additions`
+    # overlay; this output is for standalone builds.)
     packages = forAllSystems (system: let
-      pkgs = import nixpkgs {
-        inherit system;
-        config.allowUnfree = true;
-      };
+      pkgs = mkPkgs system;
     in {
-      ingine-serve = pkgs.callPackage ./pkgs/ingine.nix {
-        inherit pkgs;
-        ingineSrc = inputs.ingine;
-      };
-
+      # Ingine: build the C++/CUDA engine from our own pkgs/ definition.
+      ingine-serve = pkgs.ingine;
 
       # FloorP: privacy-focused Firefox-based browser (binary release, see floorp.nix).
-      floorp = pkgs.callPackage ./pkgs/floorp.nix {};
+      floorp = pkgs.floorp;
+
+      # Helium: privacy-focused Chromium-based browser (see helium.nix).
+      helium = pkgs.helium;
+
+      # PKHeX: Pokémon save editor (vendored Windows binary run via Wine).
+      pkhex = pkgs.pkhex;
+
+      # Linux Arctis Manager: SteelSeries headset management (see linuxArctisManager.nix).
+      linuxArctisManager = pkgs.linuxArctisManager;
     });
 
     nixosConfigurations = {
@@ -84,30 +100,6 @@
           ./nixos/configuration.nix
 
           lanzaboote.nixosModules.lanzaboote
-        ];
-      };
-    };
-
-    homeConfigurations = {
-      "${userName}@${hostName}" = home-manager.lib.homeManagerConfiguration {
-        pkgs = import nixpkgs {
-          system = "x86_64-linux";
-          overlays = [
-            (import ./overlays {inherit inputs;}).modifications
-            (import ./overlays {inherit inputs;}).stable-packages
-          ];
-          config = {allowUnfree = true;};
-        };
-        extraSpecialArgs = {
-          inherit
-            inputs
-            userName
-            userDescription
-            hostName
-            ;
-        };
-        modules = [
-          ./home-manager/home.nix
         ];
       };
     };

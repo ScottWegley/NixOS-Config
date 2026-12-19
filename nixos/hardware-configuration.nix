@@ -24,20 +24,10 @@
       options = [ "fmask=0077" "dmask=0077" ];
     };
 
-  fileSystems."/mnt/nix-extra" =
-    { device = "/dev/disk/by-uuid/976723e9-8d65-4359-8b72-b1cfdc3e0a8e";
-      fsType = "ext4";
-    };
-
-  fileSystems."/mnt/windows-data" =
-    { device = "/dev/disk/by-uuid/8A54CE4654CE352B";
-      fsType = "ntfs";
-    };
-
-  fileSystems."/mnt/windows-extra" =
-    { device = "/dev/disk/by-uuid/8E0407BA0407A3F5";
-      fsType = "ntfs";
-    };
+  # The extra data/Windows mounts (/mnt/nix-extra, /mnt/windows-data,
+  # /mnt/windows-extra) are declared in configuration.nix, together with their
+  # automount options.  Keeping them here (as nixos-generate-config would)
+  # would duplicate the device declarations.
 
   swapDevices = [ ];
 

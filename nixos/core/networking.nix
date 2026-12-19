@@ -3,11 +3,12 @@
 
   networking.firewall = {
     enable = true;
+    # Nothing is currently listening on 80/443/8080; kept open for local services.
     allowedTCPPorts = [
-      8080 # http https
-      80
-      443
-      3389 # rdp
+      8080 # alt-http / dev servers
+      80 # http
+      443 # https
+      3389 # rdp (gnome-remote-desktop)
     ];
   };
 

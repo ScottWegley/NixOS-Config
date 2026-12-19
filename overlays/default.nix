@@ -1,7 +1,11 @@
 # /overlays/default.nix
-{inputs, ...}: {
+{inputs, ...}: rec {
   # This one brings our custom packages from the 'pkgs' directory
-  additions = final: _prev: import ../pkgs final;
+  additions = final: _prev:
+    import ../pkgs {
+      pkgs = final;
+      inherit inputs;
+    };
 
   # This one contains whatever you want to overlay
   modifications = final: prev: {
@@ -33,8 +37,17 @@
   # When applied, the stable nixpkgs set will be accessible through 'pkgs.stable'
   stable-packages = final: _prev: {
     stable = import inputs.nixpkgs-stable {
-      system = final.system;
+      system = final.stdenv.hostPlatform.system;
       config.allowUnfree = true;
     };
   };
+
+  # The full overlay stack, in application order. flake.nix and
+  # nixos/configuration.nix apply this single list, so both nixpkgs scopes
+  # always get the same overlays.
+  all = [
+    additions
+    modifications
+    stable-packages
+  ];
 }

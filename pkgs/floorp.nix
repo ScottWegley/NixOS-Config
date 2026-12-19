@@ -8,8 +8,10 @@
 # main binary (`floorp-bin`) plus all of its bundled shared libraries
 # (libxul.so, libmoz*.so, etc.). Those bundled libs are resolved at runtime via
 # RPATH (patched by autoPatchelfHook), while a smaller set of external nixpkgs
-# libraries (GTK3, X11, cairo, pango, ...) must be provided as buildInputs.
+# libraries (GTK3, X11, cairo, pango, ...) must be provided as buildInputs —
+# shared with helium.nix via browser-runtime-libs.nix.
 {
+  pkgs,
   stdenv,
   lib,
   fetchurl,
@@ -18,47 +20,6 @@
   makeDesktopItem,
   autoPatchelfHook,
   patchelfUnstable,
-  # Runtime libraries for the bundled Firefox/Chromium-style GUI stack
-  alsa-lib,
-  at-spi2-atk,
-  at-spi2-core,
-  atk,
-  cairo,
-  cups,
-  dbus,
-  expat,
-  fontconfig,
-  freetype,
-  gdk-pixbuf,
-  glib,
-  gtk3,
-  libGL,
-  libx11,
-  libxscrnsaver,
-  libxcomposite,
-  libxcursor,
-  libxdamage,
-  libxext,
-  libxfixes,
-  libxi,
-  libxrandr,
-  libxrender,
-  libxtst,
-  libdrm,
-  libgbm,
-  libpulseaudio,
-  libxcb,
-  libxkbcommon,
-  mesa,
-  nspr,
-  nss,
-  pango,
-  pipewire,
-  systemd,
-  vulkan-loader,
-  wayland,
-  libxshmfence,
-  libuuid,
 }:
 stdenv.mkDerivation rec {
   pname = "floorp";
@@ -81,48 +42,9 @@ stdenv.mkDerivation rec {
   # relrhack relies on and FloorP segfaults in a constructor during dlopen.
   patchelfFlags = ["--no-clobber-old-sections"];
 
-  buildInputs = [
-    alsa-lib
-    at-spi2-atk
-    at-spi2-core
-    atk
-    cairo
-    cups
-    dbus
-    expat
-    fontconfig
-    freetype
-    gdk-pixbuf
-    glib
-    gtk3
-    libGL
-    libx11
-    libxscrnsaver
-    libxcomposite
-    libxcursor
-    libxdamage
-    libxext
-    libxfixes
-    libxi
-    libxrandr
-    libxrender
-    libxtst
-    libdrm
-    libgbm
-    libpulseaudio
-    libxcb
-    libxkbcommon
-    mesa
-    nspr
-    nss
-    pango
-    pipewire
-    systemd
-    vulkan-loader
-    wayland
-    libxshmfence
-    libuuid
-  ];
+  # Runtime libraries for the bundled Firefox/Chromium-style GUI stack, shared
+  # with helium.nix (see browser-runtime-libs.nix).
+  buildInputs = pkgs.callPackage ./browser-runtime-libs.nix {};
 
   # The release tarball has a single top-level `floorp/` directory. Extract it
   # explicitly so the source root is predictable ($NIX_BUILD_TOP/floorp).
