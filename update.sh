@@ -6,11 +6,11 @@
 #   1. Capture store paths of the current system closure (/run/current-system)
 #   2. nix flake update          (moves flake.lock to latest input revisions)
 #   3. Show what changed in flake.lock (inspect before committing)
-#   4. [confirm] nixos-rebuild switch   (only if you type yes, or --switch is passed)
+#   4. [confirm] nixos-rebuild switch   (answers yes by default; type 'n' to abort)
 #   5. Capture new closure and diff before/after
 #
 # Usage:
-#   sudo ./update.sh                 # update + inspect; ask before switching
+#   sudo ./update.sh                 # update + inspect; switches unless you answer n
 #   sudo ./update.sh --switch        # update + inspect + switch in one go (no prompt)
 #
 set -euo pipefail
@@ -67,10 +67,16 @@ echo
 if [[ $do_switch == true ]]; then
   echo "==> [4/5] Switching (auto, --switch)..."
 else
-  read -r -p "Switch to the new system now? [y/N] " ans
+  # The confirmation defaults to yes: pressing Enter — or stdin reaching EOF
+  # when the script is run non-interactively — proceeds with the switch.
+  # Answer 'n' to abort. `|| ans=y` keeps set -e happy when read hits EOF.
+  ans=y
+  read -r -p "Switch to the new system now? [Y/n] " ans || ans=y
   case "${ans,,}" in
-    y|yes) ;;
-    *) echo "Aborting — no switch performed. Review the diff above, then re-run with --switch."; exit 0 ;;
+    n|no)
+      echo "Aborting — no switch performed. Review the diff above, then re-run with --switch."
+      exit 0
+      ;;
   esac
 fi
 
