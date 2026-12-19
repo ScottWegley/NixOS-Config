@@ -9,6 +9,7 @@
       80 # http
       443 # https
       3389 # rdp (gnome-remote-desktop)
+      3390 # rdp (gnome-remote-desktop)
     ];
   };
 
