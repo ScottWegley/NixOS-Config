@@ -2,7 +2,7 @@
 #
 # Split into focused modules (same output as before):
 #   packages.nix — package groups, the OBS wrapper and its desktop entry
-#   services.nix — systemd user services (arctis-manager, lock-after-boot)
+#   services.nix — systemd user services (arctis-manager)
 #   ingine.nix   — the ingine inference API: env-driven launcher/service + CLI
 {
   pkgs,

@@ -15,8 +15,9 @@
     ];
 
     # Enable lingering for the main user so user units can run without an
-    # interactive login (keeps the --user systemd instance running).
-    # Necessary for RDP after boot or session termination.
+    # interactive login (keeps the --user systemd instance running), e.g.
+    # starting `ingine` over SSH. Not needed for RDP remote login, which
+    # creates its own session.
     linger = true;
   };
 }

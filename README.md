@@ -132,6 +132,11 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 - **Issue:** The `ingine` user service ran with `ProtectSystem=strict` (whole FS read-only except /dev,/proc,/sys) but had no writable state directory, so the hash-verified ~20 GB model download into `%h/.local/state/ingine/model` failed.
 - **Fix:** Added `StateDirectory = "ingine";` to the service and switched all model paths from `%h/.local/state/ingine/model` to `%S/model` (which expands to `/home/scott/.local/state/ingine`). The prestart now uses `$STATE_DIRECTORY/model`. Verified writable under the full sandbox combo (`ProtectSystem=strict`, `ProtectHome=false`, `PrivateTmp=true`, `NoNewPrivileges=true`, `UMask=0077`).
 
+### RDP remote login: polkit rule for the gnome-remote-desktop system daemon
+- **Issue:** Remote login over RDP (port 3389, the `gnome-remote-desktop` *system* daemon — desktop sharing uses port 3390, the *user-session* daemon) failed on every connection. The system daemon asks GDM's DisplayFactory to create a remote display, which needs the polkit action `org.gnome.displaymanager.displayfactory.manage-user-displays`. GDM's policy defaults that action to `auth_admin`, and GDM's own rule (`20-gdm.rules`) only grants it to subjects in group `gdm` running inside `gnome-headless-session@<user>.service`. The system daemon (user `gnome-remote-desktop`, unit `gnome-remote-desktop.service`) matches neither — and the `gdm` group is empty on NixOS — so GDM answered "Not authorized for action …", the system daemon aborted the handover, and the RDP client got `ERRINFO_CB_CONNECTION_CANCELLED`.
+- **Fix:** a `security.polkit.extraConfig` rule in `core/rdp.nix` granting that action to subject user `gnome-remote-desktop`. (`core/rdp.nix` also orders the daemon after `display-manager.service` instead of `gdm.service`, which NixOS masks.)
+- **Removal condition:** drop the rule when nixpkgs' `gnome-remote-desktop` module or GDM's rule covers the system daemon (e.g. it runs as a member of the `gdm` group, or GDM's rule starts matching `gnome-remote-desktop.service`). Related: [nixpkgs#504490](https://github.com/NixOS/nixpkgs/issues/504490) — the handover daemon not starting in the headless session (fixed upstream in gnome-settings-daemon 50+; this system runs 51.1).
+
 ## Structure
 
 ### `flake.nix`
@@ -148,7 +153,7 @@ The main NixOS module.  Responsible for:
 - Importing `hardware-configuration.nix`, `core/`, `sysapps/`, and the Home Manager NixOS module.
 - Applying the overlay stack (`overlays/default.nix`'s `all` list) and enabling unfree packages.
 - Configuring Home Manager integration (`useGlobalPkgs`, `useUserPackages`) with the identity variables from `flake.nix`.
-- Declaring the remaining system-wide packages (OpenRazer, mlocate, plus misc tools: mgba, melonds, wine, python3, uv, faugus-launcher, libfaketime) and services (LACT, locate, udev rules, polkit, GDM autologin).
+- Declaring the remaining system-wide packages (OpenRazer, mlocate, plus misc tools: mgba, melonds, wine, python3, uv, faugus-launcher, libfaketime) and services (LACT, locate, udev rules, polkit).
 
 Everything else lives in dedicated modules: nix settings and GC in `core/nix.nix`, the user account (including `linger`) in `core/user.nix`, the extra mounts in `core/mounts.nix`, Docker + the NVIDIA Container Toolkit (for Magnitude) in `sysapps/docker.nix`, and Discord/Vesktop in `sysapps/discord.nix`.
 
@@ -167,7 +172,7 @@ Modularized core system configuration, united by `default.nix` which imports:
 | `mounts.nix` | Extra data/Windows drive mounts (`/mnt/nix-extra`, `/mnt/windows-data`, `/mnt/windows-extra`) with automount |
 | `networking.nix` | Hostname, firewall rules, and NetworkManager |
 | `nix.nix` | Nix daemon settings, flake registry, and weekly garbage collection |
-| `rdp.nix` | Enables GNOME Remote Desktop (RDP) and wires it into the graphical target. The supporting changes live in `core/user.nix` (linger) and `nixos/configuration.nix` (GDM autologin). |
+| `rdp.nix` | Enables GNOME Remote Desktop (RDP), wires it into the graphical target (ordered against `display-manager.service`, since NixOS masks `gdm.service`), and carries the polkit rule for RDP remote login (workaround below). |
 | `user.nix` | The main user account, including `linger` so user units run without an interactive login |
 
 ### `sysapps/`
@@ -180,7 +185,7 @@ System-level application configurations that enable NixOS modules (as opposed to
 User-level configuration managed by Home Manager (running as a NixOS module).  Uses `useGlobalPkgs` so it shares the system's nixpkgs instance and overlays.  Split into focused modules:
 - `home.nix` — imports the modules below; sets the programs: VS Code, Calibre, Fastfetch, Git, SSH client (with `ssh-agent` service), and `systemd.user.startServices`.
 - `packages.nix` — **user packages** (grouped in `let` bindings): core tools (alejandra, git, wget, gh, sbctl), browsers (Floorp, Helium), communication (Proton Pass, ProtonVPN, FileZilla), media (Obsidian, qBittorrent, VLC, GParted), utilities (Polychromatic, RazerGenie, QDirStat, Kdenlive, LocalSend, Eden, Dolphin Emu, LM Studio, etc.), custom apps (PokeFinder, Linux Arctis Manager, PKHeX), and the OBS Studio wrapper + desktop entry.
-- `services.nix` — **user services**: the Linux Arctis Manager daemon (`arctis-manager`) and a one-shot screen lock after boot/autologin (`lock-after-boot`).
+- `services.nix` — **user services**: the Linux Arctis Manager daemon (`arctis-manager`).
 - `ingine.nix` — the on-demand **Ingine inference API** (`ingine`): env-driven prestart/launcher scripts, the `ingine` CLI wrapper, and the systemd user service.
 
 ### `overlays/default.nix`

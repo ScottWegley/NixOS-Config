@@ -109,14 +109,5 @@ in {
 
   security.polkit.enable = true;
 
-  # Provide a GDM custom.conf. Enable automatic login for the main user.
-  # Force it so it wins over the module-provided default file.
-  # Necessary for RDP after boot. (Linger for the main user: core/user.nix.)
-  environment.etc."gdm/custom.conf".text = lib.mkForce ''
-    [daemon]
-    AutomaticLoginEnable=true
-    AutomaticLogin=${toString userName}
-  '';
-
   system.stateVersion = "25.11";
 }
