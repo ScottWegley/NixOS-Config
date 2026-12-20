@@ -104,6 +104,10 @@ in {
     # SteelSeries Arctis 7+
     SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="220e|2212|2216|2236", MODE="0666", TAG+="uaccess"
 
+    # Nintendo Switch in RCM mode (OmniRCM payload injector). Same rule the
+    # app's "Setup udev" button would write to /etc/udev/rules.d/70-switch.rules.
+    SUBSYSTEMS=="usb", ATTRS{manufacturer}=="NVIDIA Corp.", ATTRS{product}=="APX", MODE="0666", TAG+="uaccess"
+
     LABEL="local_end"
   '';
 

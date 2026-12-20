@@ -84,6 +84,9 @@
 
       # Linux Arctis Manager: SteelSeries headset management (see linuxArctisManager.nix).
       linuxArctisManager = pkgs.linuxArctisManager;
+
+      # OmniRCM: Nintendo Switch payload injector (binary release, see omnircm.nix).
+      omnircm = pkgs.omnircm;
     });
 
     nixosConfigurations = {

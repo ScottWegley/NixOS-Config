@@ -55,7 +55,12 @@
     lmstudio
   ];
 
-  customApps = [pkgs.pokefinder pkgs.linuxArctisManager pkgs.pkhex];
+  customApps = [
+    pkgs.pokefinder
+    pkgs.linuxArctisManager
+    pkgs.pkhex
+    pkgs.omnircm
+  ];
 in {
   xdg.desktopEntries = {
     obs-studio = {
