@@ -1,7 +1,7 @@
-# Package groups, the OBS wrapper, and its desktop entry. The `ingine` CLI
-# wrapper lives in ingine.nix next to the ingine user service.
+# Package groups, the OBS wrapper, and its desktop entry. The `basalt` CLI
+# wrapper lives in basalt.nix next to the Basalt user service.
 #
-# Custom packages (floorp, helium, linuxArctisManager, pkhex, ingine) come from
+# Custom packages (floorp, helium, linuxArctisManager, pkhex, basalt) come from
 # the `additions` overlay (pkgs/default.nix), so they are available as
 # pkgs.<name> here — do not callPackage them again.
 {pkgs, ...}: let

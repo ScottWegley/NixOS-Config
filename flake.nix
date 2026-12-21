@@ -21,12 +21,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Ingine (satellitedown/inkling-2-mini-abliterated-ingine): the C++/CUDA engine
-    # that serves abliterated Inkling-2-Mini on an RTX 5090. Pinned to a specific
-    # commit so builds are reproducible and we control exactly what runs. To update:
-    # change the commit below, then `nix flake lock --update-input ingine`.
-    ingine = {
-      url = "github:satellitedown/inkling-2-mini-abliterated-ingine/913ee77bde892dfcd9a4e00a1902c6f47ea2d0fb";
+    # Basalt (jesdga95/basalt): the C++/CUDA inference engine that serves the
+    # local .basalt model packs on an RTX 5090 (sm_120). Pinned to a tag so
+    # builds are reproducible and we control exactly what runs. To update:
+    # change the tag below, then `nix flake lock --update-input basalt`.
+    basalt = {
+      url = "github:jesdga95/basalt/v0.10.0";
       flake = false;
     };
   };
@@ -36,7 +36,7 @@
     nixpkgs,
     home-manager,
     lanzaboote,
-    ingine,
+    basalt,
     ...
   }: let
     # System-wide identity settings
@@ -70,8 +70,8 @@
     packages = forAllSystems (system: let
       pkgs = mkPkgs system;
     in {
-      # Ingine: build the C++/CUDA engine from our own pkgs/ definition.
-      ingine-serve = pkgs.ingine;
+      # Basalt: build the C++/CUDA engine from our own pkgs/ definition.
+      basalt = pkgs.basalt;
 
       # FloorP: privacy-focused Firefox-based browser (binary release, see floorp.nix).
       floorp = pkgs.floorp;

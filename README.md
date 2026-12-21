@@ -30,51 +30,70 @@ sudo nix-env --delete-generations +5 --profile /nix/var/nix/profiles/system
 sudo nix-collect-garbage -d
 ```
 
-### Ingine (local LLM inference API)
-A local, OpenAI-/Anthropic-compatible API for **abliterated Inkling-2-Mini** (125B MoE), served by [ingine](https://github.com/satellitedown/inkling-2-mini-abliterated-ingine) — a custom C++/CUDA engine built for the RTX 5090 (`sm_120a`, CUDA 13). It runs on-demand (not at boot), answers via `http://127.0.0.1:8003/v1`, and supports text + images with up to 262,144 tokens of context.
+### Basalt (local LLM inference API)
+A local, OpenAI-/Anthropic-compatible API for the `.basalt` model packs, served by [Basalt](https://github.com/jesdga95/basalt) — a C++/CUDA inference engine built for NVIDIA Blackwell (this card's `sm_120`, CUDA 13). It runs on-demand (not at boot), answers on `http://127.0.0.1:8003/v1`, speaks the OpenAI, Anthropic, Responses and Kobold APIs, serves a stats/web page on the same port, and reads images (and video, on the models that take it).
 
 **What it is in this config:**
-- The engine is built from source by [pkgs/ingine.nix](./pkgs/ingine.nix) (exposed as the `ingine-serve` flake package).
-- A systemd **user** service, `ingine`, defined in [home-manager/ingine.nix](./home-manager/ingine.nix).
-- The ~20 GB pinned model is downloaded hash-verified into `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`) on first start (not baked into the Nix store), so it survives GC and updates.
+- The engine is built from source by [pkgs/basalt.nix](./pkgs/basalt.nix) (exposed as the `basalt` flake package) against nixpkgs' CUDA 13 toolkit, with `-DBASALT_MODELS` naming the models compiled in: `qwen4exp` (Qwen3.8-Flash-Next *and* Qwen4-35B-A3B), `deepseek41`, `inkling2`, `museglimmer`. Adding a model means adding its architecture id there and a row to the module's model table.
+- The server half is Basalt's own Python (`serve/`), which `basalt serve` runs over the compiled engine. The derivation installs the tree a release archive unpacks to — `bin/`, `serve/`, `data/`, `tools/`, `docs/`, `uv.lock` — under one root, because the engine finds all of it relative to the directory *above* its binary. The Python environment is a Nix `python3.withPackages` set linked in as `.venv/bin/python`; Nixpkgs' Python carries PEP 668's `EXTERNALLY-MANAGED` marker, which is exactly what `serve/doctor.py` looks for to accept an interpreter whose packages the distro chose, so the versions `uv.lock` pins need not match (only their presence is checked). `BASALT_PYTHON_ENV=OFF` keeps the build's `uv sync` (a network fetch) out of the Nix build.
+- A systemd **user** service, `basalt`, defined in [home-manager/basalt.nix](./home-manager/basalt.nix).
+- Packs are downloaded into `~/.local/state/basalt/models` (not baked into the Nix store), so they survive GC and updates.
 
-**Commands** (the `ingine` CLI is a thin wrapper around the user unit):
-```
-ingine start      # start in background, wait until /health answers, print API URL
-ingine stop       # stop and free the GPU
-ingine status     # state + /health + served model + GPU memory (exit 0 ready)
-ingine logs [-f]  # journalctl --user -u ingine
-```
-Equivalent raw systemd commands: `systemctl --user start/stop/status ingine`.
+**Models** — `basalt models` prints this table with what is already downloaded:
 
-**First start:** downloads ~20 GB of the pinned checkpoint, verifies each file's SHA-256, then loads the model (~1–3 min; pushes 35–55 GB into RAM and ~24 GiB into GPU memory). It is resumable — if interrupted, re-run `ingine start` to continue.
+| Alias | Model | Pack | Size |
+|---|---|---|---|
+| `inkling2` | Inkling 2 Mini — images, no video | `Inkling-2-Mini-NVFP4-MX8.basalt` | 19.6 GB |
+| `qwen4` | Qwen4-35B-A3B — images and video | `Qwen4-35B-A3B-NVFP4.basalt` | 34.4 GB |
+| `museglimmer` | Muse Glimmer 1.5 — dense; images and video | `Muse-Glimmer-1.5-30B-NVFP4.basalt` | 19.3 GB |
+| `flashnext` | Qwen3.8-Flash-Next — images and video | `Qwen3.8-FN-NVFP4-DQ6_K.basalt` | 131.7 GB |
+| `deepseek` | DeepSeek-V4.1-Flash — images, no video | `DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt` | 260 GB |
+
+**Commands** (the `basalt` CLI drives the user unit, downloads packs, and hands anything else to the engine):
+```
+basalt start      # start in background, wait for the model to load, print the API URL
+basalt stop       # stop and free the GPU
+basalt status     # unit state + /health + served model (exit 0 when ready)
+basalt logs [-f]  # journalctl --user -u basalt
+basalt models     # the models this build serves, their sizes, and which are downloaded
+basalt pull X     # download a pack without serving it
+basalt doctor     # Basalt's own checks: driver, GPU, cuBLAS, Python, settings, port
+basalt --version  # anything else goes to the engine (`serve`, `--help`, `config check`, ...)
+```
+Equivalent raw systemd commands: `systemctl --user start/stop/status basalt`.
+
+**First start:** downloads the pack (`hf download`, resumable — interrupt it and re-run to continue), then the server loads the model and `/health` reports `"loaded": true`. `basalt start` waits for that line, not merely for the port to answer, which it does while the model is still loading.
 
 **Example request:**
 ```
 curl -s http://127.0.0.1:8003/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "inkling-2-mini-abliterated",
+    "model": "inkling2",
     "messages": [{"role": "user", "content": "Explain how hash maps handle collisions."}],
     "reasoning_effort": "low",
     "max_tokens": 4096
   }'
 ```
 
-**Tuning (env vars, set in `~/.config/ingine/env` or exported):**
+**Tuning (env vars, set in `~/.config/basalt/env` or exported):**
 | Var | Default | Notes |
 |---|---|---|
-| `INGINE_MODEL_DIR` | `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`) | Point at an existing download to reuse it |
-| `INGINE_ABLATION` | `<model dir>/inkling-2-mini-abliterated.safetensors` | Set empty (`INGINE_ABLATION=`) to serve the original model as `inkling-2-mini` |
+| `BASALT_MODEL` | `inkling2` | An alias from the model table above |
+| `BASALT_KV` | the model's recommendation (`fp8`, `int8`) | `nvfp4` and `k8v4`/`k8v5` exist for some models |
 | `HOST`, `PORT` | `127.0.0.1`, `8003` | Keep on loopback; no auth is enforced |
-| `INGINE_CTX` | `262144` | Lower it to leave GPU memory for other programs |
-| `INGINE_EXTRA_ARGS` | empty | Extra server flags, e.g. `--spec-threshold 0.7 --no-vision` |
-| `INGINE_START_TIMEOUT` | `300` | Seconds `ingine start` waits for `/health` |
+| `BASALT_MAX_CONTEXT` | `262144` | Lower it to leave GPU memory for other programs |
+| `BASALT_MODEL_DIR` | `~/.local/state/basalt/models` | Point at an existing download to reuse it |
+| `BASALT_CONFIG` | empty | A `basalt_config.json` to serve instead of the flags above |
+| `BASALT_EXTRA_ARGS` | empty | Extra flags, e.g. `--max-running 2 --idle-sleep 600` |
+| `BASALT_START_TIMEOUT` | `1800` | Seconds `basalt start` waits for the model to load |
 
 **Notes / removal:**
-- On-demand only: no `WantedBy`, so it does **not** start at boot. Stop it before anything else that needs the GPU (e.g. gaming) — only one copy of the model fits on a 32 GB card.
-- Requires an NVIDIA driver for CUDA 13 (580+). If you switch NixOS generations and `nvidia-smi` reports a "Driver/library version mismatch", **reboot** before starting ingine so the kernel module matches the userspace libs.
-- To disable: set the service off or remove it from [home-manager/ingine.nix](./home-manager/ingine.nix). The model lives in `$STATE_DIRECTORY/model` (`/home/scott/.local/state/ingine/model`; delete that folder to free ~20 GB).
+- On-demand only: no `WantedBy`, so it does **not** start at boot. Stop it before anything else that needs the GPU (e.g. gaming): the experts that do not fit in VRAM are computed on the CPU and pinned in RAM, and a big pack takes both.
+- **Magnitude holds the card.** The container below runs on the same GPU, and a start while it holds ~28 GB refuses with `spill plan: even with every expert in RAM the card is N MiB short (--max-context …)` — that is the plan failing on free VRAM, not a broken install. `docker stop magnitude` first, or check with `nvidia-smi`.
+- Requires an NVIDIA driver of the R580 branch or newer for CUDA 13 (this machine runs 620.x). If you switch NixOS generations and `nvidia-smi` reports a "Driver/library version mismatch", **reboot** before starting Basalt so the kernel module matches the userspace libs.
+- `basalt doctor` is the first thing to run when something looks wrong: one line per check (driver, GPU, cuBLAS, Python, the model file, the port), exit 1 when one fails. `basalt serve` runs the same checks before it starts.
+- To disable: remove the service from [home-manager/basalt.nix](./home-manager/basalt.nix). Packs live in `~/.local/state/basalt/models`; delete a pack there to free its space (none of one is in the Nix store).
 
 ### Magnitude (Docker container)
 A local inference engine that spreads models across GPU, RAM, and SSD. It runs as a **Docker container** using the official [`magnitudedev/magnitude`](https://github.com/magnitudedev/magnitude) image — not a NixOS package. This sidesteps the NixOS stub-ld / missing libstdc++ issue that made the ICN inference engine exit 127 when packaged natively (the container has its own glibc + dynamic loader). It serves an OpenAI-/Anthropic-compatible API and a browser app on port `10100`, and uses the RTX 5090 via CUDA.
@@ -128,9 +147,10 @@ curl -s http://localhost:10100/inference/v1/chat/completions \
 
 Local deviations from stock nixpkgs. **Keep this section current** — every workaround has a removal condition, and after each `nix flake update` you should check whether any of them can be deleted before rebuilding.
 
-### Ingine model download fails under ProtectSystem=strict
-- **Issue:** The `ingine` user service ran with `ProtectSystem=strict` (whole FS read-only except /dev,/proc,/sys) but had no writable state directory, so the hash-verified ~20 GB model download into `%h/.local/state/ingine/model` failed.
-- **Fix:** Added `StateDirectory = "ingine";` to the service and switched all model paths from `%h/.local/state/ingine/model` to `%S/model` (which expands to `/home/scott/.local/state/ingine`). The prestart now uses `$STATE_DIRECTORY/model`. Verified writable under the full sandbox combo (`ProtectSystem=strict`, `ProtectHome=false`, `PrivateTmp=true`, `NoNewPrivileges=true`, `UMask=0077`).
+### Basalt model download under ProtectSystem=strict
+- **Issue:** The service ran with `ProtectSystem=strict` (whole FS read-only except /dev,/proc,/sys) but had no writable state directory, so the pack download into `~/.local/state/basalt/models` failed. (This is how it failed with the engine this replaced, whose model lived in `%h/.local/state/ingine/model`.)
+- **Fix:** `StateDirectory = "basalt";` on the service, and the module's default model dir is `$HOME/.local/state/basalt/models` — the same path the `basalt` CLI downloads to, so `pull` and `start` agree. Verified writable under the full sandbox combo (`ProtectSystem=strict`, `ProtectHome=false`, `PrivateTmp=true`, `NoNewPrivileges=true`, `UMask=0077`).
+- **Removal condition:** none — it is the shape the service wants. If the packs ever move to one of the mounted drives (`/mnt/nix-extra`), set `BASALT_MODEL_DIR` in `~/.config/basalt/env` and drop `StateDirectory`.
 
 ### RDP remote login: polkit rule for the gnome-remote-desktop system daemon
 - **Issue:** Remote login over RDP (port 3389, the `gnome-remote-desktop` *system* daemon — desktop sharing uses port 3390, the *user-session* daemon) failed on every connection. The system daemon asks GDM's DisplayFactory to create a remote display, which needs the polkit action `org.gnome.displaymanager.displayfactory.manage-user-displays`. GDM's policy defaults that action to `auth_admin`, and GDM's own rule (`20-gdm.rules`) only grants it to subjects in group `gdm` running inside `gnome-headless-session@<user>.service`. The system daemon (user `gnome-remote-desktop`, unit `gnome-remote-desktop.service`) matches neither — and the `gdm` group is empty on NixOS — so GDM answered "Not authorized for action …", the system daemon aborted the handover, and the RDP client got `ERRINFO_CB_CONNECTION_CANCELLED`.
@@ -141,9 +161,9 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 
 ### `flake.nix`
 The top-level entry point for the entire configuration.  Defines:
-- **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), and `ingine` (pinned C++/CUDA engine source).
+- **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), and `basalt` (the pinned C++/CUDA engine source, a tag of jesdga95/basalt).
 - **Identity variables**: `userName`, `userDescription`, and `hostName` are defined here in one place and passed to all modules via `specialArgs`/`extraSpecialArgs` so they never need to be hardcoded elsewhere.
-- **Outputs**: The formatter (alejandra), the custom packages (`ingine-serve`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
+- **Outputs**: The formatter (alejandra), the custom packages (`basalt`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
 
 ### `flake.lock`
 Auto-generated lock file that pins the exact versions of all flake inputs.  This ensures builds are reproducible.  Updated by `nix flake update`.
@@ -186,7 +206,7 @@ User-level configuration managed by Home Manager (running as a NixOS module).  U
 - `home.nix` — imports the modules below; sets the programs: VS Code, Calibre, Fastfetch, Git, SSH client (with `ssh-agent` service), and `systemd.user.startServices`.
 - `packages.nix` — **user packages** (grouped in `let` bindings): core tools (alejandra, git, wget, gh, sbctl), browsers (Floorp, Helium), communication (Proton Pass, ProtonVPN, FileZilla), media (Obsidian, qBittorrent, VLC, GParted), utilities (Polychromatic, RazerGenie, QDirStat, Kdenlive, LocalSend, Eden, Dolphin Emu, LM Studio, etc.), custom apps (PokeFinder, Linux Arctis Manager, PKHeX), and the OBS Studio wrapper + desktop entry.
 - `services.nix` — **user services**: the Linux Arctis Manager daemon (`arctis-manager`).
-- `ingine.nix` — the on-demand **Ingine inference API** (`ingine`): env-driven prestart/launcher scripts, the `ingine` CLI wrapper, and the systemd user service.
+- `basalt.nix` — the on-demand **Basalt inference API** (`basalt`): the model table, the env-driven prestart (pack download) and launcher scripts, the `basalt` CLI wrapper, and the systemd user service.
 
 ### `overlays/default.nix`
 Defines three overlays plus an `all` list (the full stack, in application order). `flake.nix` (for the `packages` output) and `nixos/configuration.nix` apply `all`, so both nixpkgs scopes always get the same overlays:
@@ -200,11 +220,11 @@ Registry of the custom packages this flake builds. Consumed through the `additio
 - `pkhex` — PKHeX wrapper; the vendored `PKHeX.exe` must be git-tracked or it won't exist in the flake's store copy (see `.gitignore`).
 - `helium` — Helium, a privacy-focused Chromium-based browser (packaged from the upstream binary release).
 - `floorp` — Floorp, a privacy-focused Firefox-based browser (packaged from the upstream binary release).
-- `ingine` — [ingine.nix](./pkgs/ingine.nix): the C++/CUDA engine for abliterated Inkling-2-Mini, built from source against nixpkgs' CUDA 13 toolkit from the pinned `inputs.ingine` source.
+- `basalt` — [basalt.nix](./pkgs/basalt.nix): the C++/CUDA engine and its Python server for the `.basalt` packs, built from source against nixpkgs' CUDA 13 toolkit from the pinned `inputs.basalt` source. It installs a release archive's tree (`bin/`, `serve/`, `data/`, `tools/`, `docs/`, `uv.lock`, `.venv/bin/python`) under one root, and compiles in the models named by its `models` argument.
 
 `browser-runtime-libs.nix` is a helper (not a package): the shared runtime library list for the bundled-browser packages, consumed via `callPackage` from `floorp.nix` and `helium.nix`.
 
 ## Acknowledgement
 The current configuration borrows from [the nix-starter-configs](https://github.com/Misterio77/nix-starter-configs/tree/main) repo by [Misterio77](https://github.com/Misterio77).  Their repository made it much easier to start configuring my setup.
 
-The Ingine inference API is adapted from [inkling-2-mini-abliterated-ingine](https://github.com/satellitedown/inkling-2-mini-abliterated-ingine) by [satellitedown](https://github.com/satellitedown) — a custom C++/CUDA engine for serving an abliterated Inkling-2-Mini on a single RTX 5090.
+The local inference API is [Basalt](https://github.com/jesdga95/basalt) by [jesdga95](https://github.com/jesdga95) and its contributors — a C++/CUDA engine for serving `.basalt` model packs on an NVIDIA Blackwell GPU, with an OpenAI- and Anthropic-compatible server.

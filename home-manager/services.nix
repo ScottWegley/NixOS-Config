@@ -1,5 +1,5 @@
-# systemd user services: arctis-manager. The ingine user service lives in
-# ingine.nix.
+# systemd user services: arctis-manager. The Basalt user service lives in
+# basalt.nix.
 {pkgs, ...}: {
   systemd.user.services.arctis-manager = {
     Unit = {

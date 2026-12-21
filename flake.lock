@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "basalt": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797695603,
+        "narHash": "sha256-53agA1fJClUF39AYfy4jUxFDfxe9W0bx58UAOTqqVv8=",
+        "owner": "jesdga95",
+        "repo": "basalt",
+        "rev": "a4cfc94f798402d9895a55a68fdd3fafcc6ec429",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jesdga95",
+        "ref": "v0.10.0",
+        "repo": "basalt",
+        "type": "github"
+      }
+    },
     "crane": {
       "locked": {
         "lastModified": 1793836618,
@@ -49,23 +66,6 @@
         "owner": "nix-community",
         "ref": "master",
         "repo": "home-manager",
-        "type": "github"
-      }
-    },
-    "ingine": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1795986699,
-        "narHash": "sha256-ABqzNqiFnKHxjAt1I1c6dmirP6HZcLRDSOqLQVcN+z8=",
-        "owner": "satellitedown",
-        "repo": "inkling-2-mini-abliterated-ingine",
-        "rev": "913ee77bde892dfcd9a4e00a1902c6f47ea2d0fb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "satellitedown",
-        "repo": "inkling-2-mini-abliterated-ingine",
-        "rev": "913ee77bde892dfcd9a4e00a1902c6f47ea2d0fb",
         "type": "github"
       }
     },
@@ -149,8 +149,8 @@
     },
     "root": {
       "inputs": {
+        "basalt": "basalt",
         "home-manager": "home-manager",
-        "ingine": "ingine",
         "lanzaboote": "lanzaboote",
         "nixpkgs": "nixpkgs",
         "nixpkgs-stable": "nixpkgs-stable"
