@@ -23,11 +23,11 @@
 }:
 stdenv.mkDerivation rec {
   pname = "floorp";
-  version = "12.21.5";
+  version = "12.21.6";
 
   src = fetchurl {
     url = "https://github.com/Floorp-Projects/Floorp/releases/download/v${version}/floorp-linux-x86_64.tar.xz";
-    sha256 = "b1410d7612e472402e5718f04ae4e4ac6e8b667528d5f00e54bd096b51b595d8";
+    sha256 = "831699e2a04b7a1eefac12740f7b696536b78b32e314daa24c58fe9a81d212e3";
   };
 
   nativeBuildInputs = [

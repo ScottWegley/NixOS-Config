@@ -5,12 +5,12 @@
 }:
 python3Packages.buildPythonApplication rec {
   pname = "linux-arctis-manager";
-  version = "2.5.0-b3";
+  version = "2.5.0-b4";
   format = "wheel";
 
   src = fetchurl {
-    url = "https://github.com/elegos/Linux-Arctis-Manager/releases/download/v2.5.0-beta3/linux_arctis_manager-2.5.0b3-py3-none-any.whl";
-    sha256 = "c31541b6d413babbf7b414641495c885a22bb841734738a5f0fa1a9bc561597e";
+    url = "https://github.com/elegos/Linux-Arctis-Manager/releases/download/v2.5.0-beta4/linux_arctis_manager-2.5.0b4-py3-none-any.whl";
+    sha256 = "c2d9fc9587976db641f96d84f0835209ca675bc769a3ff2c087aef112a7fa6e8";
   };
 
   nativeBuildInputs = [

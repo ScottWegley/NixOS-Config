@@ -10,11 +10,11 @@
 }:
 stdenv.mkDerivation rec {
   pname = "helium";
-  version = "0.17.2.1";
+  version = "0.23.4.1";
 
   src = fetchurl {
     url = "https://github.com/imputnet/helium-linux/releases/download/${version}/helium-${version}-x86_64_linux.tar.xz";
-    sha256 = "2a639df54e3d05f413cfbb4622a4d1a68584b31da5a7aaf58ee3cd83c7c3e299";
+    sha256 = "05ecfa04c5a3297046156afccb72c3962d2108fa46d9566399e03a763d3fd3fa";
   };
 
   nativeBuildInputs = [
