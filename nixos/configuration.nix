@@ -6,23 +6,24 @@
   userName,
   ...
 }: let
-  hardwareTools = with pkgs; [
-    openrazer-daemon
+  # Cohesive package groups – mirrored across Home Manager and NixOS
+  development = with pkgs; [
+    python3
+    uv
   ];
 
-  searchTools = with pkgs; [
+  system = with pkgs; [
+    openrazer-daemon
     mlocate
   ];
 
-  miscTools = with pkgs; [
+  gamingEmulation = with pkgs; [
     mgba
-    python3
-    uv
     melonds
-    winetricks
-    wineWow64Packages.full
     azahar
     faugus-launcher
+    winetricks
+    wineWow64Packages.full
     libfaketime
   ];
 in {
@@ -56,9 +57,9 @@ in {
 
   hardware.openrazer.enable = true;
   environment.systemPackages = lib.concatLists [
-    hardwareTools
-    searchTools
-    miscTools
+    development
+    system
+    gamingEmulation
   ];
 
   environment.sessionVariables = {

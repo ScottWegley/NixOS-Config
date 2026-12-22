@@ -15,13 +15,12 @@
     exec ${pkgs.obs-studio}/bin/obs "$@"
   '';
 
-  # Tool groups
-  coreTools = with pkgs; [
+  # Cohesive package groups
+  development = with pkgs; [
     alejandra
     git
     wget
     gh
-    sbctl
   ];
 
   browsers = [
@@ -29,30 +28,37 @@
     pkgs.helium
   ];
 
-  communication = with pkgs; [
+  networkMessaging = with pkgs; [
     proton-pass
     proton-vpn
     filezilla
   ];
 
-  media = with pkgs; [
+  productivity = with pkgs; [
     obsidian
-    qbittorrent
-    vlc
-    gparted-full
+    localsend
   ];
 
-  userTools = with pkgs; [
+  mediaCreation = with pkgs; [
+    qbittorrent
+    vlc
+    kdePackages.kdenlive
+    lmstudio
+  ];
+
+  system = with pkgs; [
+    sbctl
     polychromatic
     razergenie
     qdirstat
     gsettings-desktop-schemas
-    kdePackages.kdenlive
-    localsend
+    gparted-full
+    unrar
+  ];
+
+  gamingEmulation = with pkgs; [
     eden
     dolphin-emu
-    unrar
-    lmstudio
   ];
 
   customApps = [
@@ -76,11 +82,13 @@ in {
   };
 
   home.packages = pkgs.lib.concatLists [
-    coreTools
+    development
     browsers
-    communication
-    media
-    userTools
+    networkMessaging
+    productivity
+    mediaCreation
+    system
+    gamingEmulation
     customApps
     [obsStudioWrapper]
   ];
