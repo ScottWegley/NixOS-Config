@@ -157,7 +157,7 @@
     MODEL="''${BASALT_MODEL:-${defaultModel}}"
     HOST="''${HOST:-127.0.0.1}"
     PORT="''${PORT:-8003}"
-    BASALT_CONFIG="''${BASALT_CONFIG:-$HOME/.local/state/basalt/basalt_config.json}"
+    BASALT_CONFIG="''${BASALT_CONFIG:-}"
   '';
 
   # The per-model settings — repo, file, kv, context, size and about — as a bash
@@ -387,7 +387,7 @@ in {
 
   # Install the router config for Basalt v2. It lives in ~/.local/state/basalt/
   # so model paths are relative: models/<file>.
-  home.file."state/basalt/basalt_config.json".source = routerConfig;
+  home.file.".local/state/basalt/basalt_config.json".source = routerConfig;
 
   # Basalt: the local OpenAI-/Anthropic-compatible API on the RTX 5090 (sm_120).
   # On-demand only: no WantedBy, so there is no auto-start symlink and it does
