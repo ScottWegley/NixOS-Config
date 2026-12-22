@@ -64,10 +64,18 @@
       size = "260 GB";
       about = "DeepSeek-V4.1-Flash, images, no video";
     };
+    mistral5 = {
+      repo = "jesdga/Mistral-5-Nano-Basalt";
+      file = "Mistral-5-Nano-Preview-MXFP4.basalt";
+      kv = "fp8";
+      context = 262144;
+      size = "59.2 GB";
+      about = "Mistral 5 Nano Preview, text and images, MTP drafter";
+    };
   };
 
   # The model `basalt start` serves when the env file does not say otherwise.
-  defaultModel = "inkling2";
+  defaultModel = "mistral5";
 
   # Python env for the pack downloader (`hf download` from huggingface-hub).
   hfCli = pkgs.python3.withPackages (ps: [ps.huggingface-hub]);

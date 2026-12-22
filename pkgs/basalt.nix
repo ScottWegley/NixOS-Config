@@ -43,6 +43,7 @@
     "deepseek41" # DeepSeek-V4.1-Flash
     "inkling2" # Inkling 2 Mini
     "museglimmer" # Muse Glimmer 1.5
+    "mistral5" # Mistral 5 Nano Preview
   ],
 }: let
   version = "0.10.0";
