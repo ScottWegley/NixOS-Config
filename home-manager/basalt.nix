@@ -28,7 +28,7 @@
       repo = "jesdga/Inkling-2-Mini-Basalt";
       file = "Inkling-2-Mini-NVFP4-MX8.basalt";
       kv = "fp8";
-      context = 262144;
+      context = 1048576;
       size = "19.6 GB";
       about = "Inkling 2 Mini, images, no video";
     };
@@ -36,7 +36,7 @@
       repo = "jesdga/Qwen4-35B-A3B-Basalt";
       file = "Qwen4-35B-A3B-NVFP4.basalt";
       kv = "int8";
-      context = 262144;
+      context = 1048576;
       size = "34.4 GB";
       about = "Qwen4-35B-A3B, images and video";
     };
@@ -44,7 +44,7 @@
       repo = "jesdga/Muse-Glimmer-1.5-Basalt";
       file = "Muse-Glimmer-1.5-30B-NVFP4.basalt";
       kv = "int8";
-      context = 262144;
+      context = 1048576;
       size = "19.3 GB";
       about = "Muse Glimmer 1.5, dense, images and video";
     };
@@ -60,7 +60,7 @@
       repo = "jesdga/DeepSeek-V4.1-Flash-1017-Basalt";
       file = "DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt";
       kv = "fp8";
-      context = 262144;
+      context = 1048576;
       size = "260 GB";
       about = "DeepSeek-V4.1-Flash, images, no video";
     };
@@ -68,7 +68,7 @@
       repo = "jesdga/Mistral-5-Nano-Basalt";
       file = "Mistral-5-Nano-Preview-MXFP4.basalt";
       kv = "fp8";
-      context = 262144;
+      context = 1048576;
       size = "59.2 GB";
       about = "Mistral 5 Nano Preview, text and images, MTP drafter";
     };
@@ -76,6 +76,68 @@
 
   # The model `basalt start` serves when the env file does not say otherwise.
   defaultModel = "mistral5";
+
+  # Router config file for Basalt v2. Placed in ~/.local/state/basalt/basalt_config.json
+  # so model paths are relative to the config file: models/<file>.
+  routerConfig = pkgs.writeText "basalt-router.json" ''
+{
+  "version": 2,
+  "engine": {
+    "vram-reserve-mib": 500,
+    "idle-sleep": 300
+  },
+  "models": [
+    {
+      "alias": "inkling2",
+      "model": "models/Inkling-2-Mini-NVFP4-MX8.basalt",
+      "kv": "fp8",
+      "max-context": 1048576,
+      "vision": "dynamic"
+    },
+    {
+      "alias": "qwen4",
+      "model": "models/Qwen4-35B-A3B-NVFP4.basalt",
+      "kv": "int8",
+      "max-context": 1048576,
+      "vision": "dynamic"
+    },
+    {
+      "alias": "museglimmer",
+      "model": "models/Muse-Glimmer-1.5-30B-NVFP4.basalt",
+      "kv": "int8",
+      "max-context": 1048576,
+      "vision": "dynamic"
+    },
+    {
+      "alias": "flashnext",
+      "model": "models/Qwen3.8-FN-NVFP4-DQ6_K.basalt",
+      "kv": "int8",
+      "max-context": 262144,
+      "vision": "dynamic"
+    },
+    {
+      "alias": "deepseek",
+      "model": "models/DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt",
+      "kv": "fp8",
+      "max-context": 1048576,
+      "vision": "dynamic"
+    },
+    {
+      "alias": "mistral5",
+      "model": "models/Mistral-5-Nano-Preview-MXFP4.basalt",
+      "kv": "fp8",
+      "max-context": 1048576,
+      "vision": "dynamic"
+    }
+  ],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8003,
+    "max-loaded-models": 1,
+    "lazy": true
+  }
+}
+'';
 
   # Python env for the pack downloader (`hf download` from huggingface-hub).
   hfCli = pkgs.python3.withPackages (ps: [ps.huggingface-hub]);
@@ -95,6 +157,7 @@
     MODEL="''${BASALT_MODEL:-${defaultModel}}"
     HOST="''${HOST:-127.0.0.1}"
     PORT="''${PORT:-8003}"
+    BASALT_CONFIG="''${BASALT_CONFIG:-$HOME/.local/state/basalt/basalt_config.json}"
   '';
 
   # The per-model settings — repo, file, kv, context, size and about — as a bash
@@ -321,6 +384,10 @@ in {
     # runs from anywhere.
     (pkgs.writeShellScriptBin "basalt-bench" ''exec ${lib.getExe' pkgs.basalt "basalt-bench"} "$@"'')
   ];
+
+  # Install the router config for Basalt v2. It lives in ~/.local/state/basalt/
+  # so model paths are relative: models/<file>.
+  home.file."state/basalt/basalt_config.json".source = routerConfig;
 
   # Basalt: the local OpenAI-/Anthropic-compatible API on the RTX 5090 (sm_120).
   # On-demand only: no WantedBy, so there is no auto-start symlink and it does
