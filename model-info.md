@@ -1,10 +1,10 @@
 # Model Info
 
-This file contains the base URL, model ID, and context size for all models configured for Basalt and Magnitude in this NixOS configuration.
+This file documents the Basalt models configured here and Magnitude's manually managed model recommendations.
 
 ## Basalt
 
-Basalt serves an OpenAI-/Anthropic-compatible API on `http://127.0.0.1:8003/v1`. Models are defined in `home-manager/basalt.nix` and compiled in `pkgs/basalt.nix`. The API model ID is the alias set in the router config. With the v2 router enabled, models are loaded on-demand with `max-loaded-models: 1` and `lazy: true`. The router config is at `~/.local/state/basalt/basalt_config.json`.
+Basalt serves an OpenAI-/Anthropic-compatible API on `http://127.0.0.1:8003/v1`. Model metadata and the default selection are in `basalt-defaults.nix`; the compiled engine list is derived in `pkgs/basalt.nix`. Router mode is the default: in generated-router mode, on startup and after pulls, `home-manager/basalt_router.py` renders `~/.local/state/basalt/basalt_config.json` from downloaded packs. The API model ID is the alias in that config. The default selected pack is `mistral5`; models use `max-loaded-models: 1` and `lazy: true`. Already downloaded models can be switched without restarting. A newly pulled pack requires a restart of a running router to be added.
 
 Base URL: `http://127.0.0.1:8003/v1`
 
@@ -17,7 +17,7 @@ Base URL: `http://127.0.0.1:8003/v1`
 | http://127.0.0.1:8003/v1 | deepseek | DeepSeek-V4.1-Flash — images, no video | DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt | 1,048,576 | 1,048,576 | fp8 |
 | http://127.0.0.1:8003/v1 | mistral5 | Mistral 5 Nano Preview — text and images, MTP drafter | Mistral-5-Nano-Preview-MXFP4.basalt | 1,048,576 | 1,048,576 | fp8 |
 
-*All context sizes are the recommended value from the Basalt models table and can be overridden via `BASALT_MAX_CONTEXT`.*
+*Context values come from `basalt-defaults.nix`. `BASALT_MAX_CONTEXT` overrides only the selected model when the generated router is rendered; make persistent per-model changes in the shared Nix table.*
 
 ### Cline VS Code Extension configuration
 
@@ -34,11 +34,11 @@ OpenAI API Key: no-key
 Model: mistral5
 ```
 
-With the router enabled, you can switch models by changing the Model ID in Cline without restarting Basalt. The router will swap the loaded engine on first request. Max context is configured per model in `~/.local/state/basalt/basalt_config.json`. You can raise or lower `max-context` there and reload the service, or override temporarily with `BASALT_MAX_CONTEXT` in `~/.config/basalt/env`.
+With the generated router running, you can switch between downloaded models by changing the Model ID in Cline without restarting Basalt. The router swaps the loaded engine on the first request. The JSON is regenerated at runtime; do not edit it as a persistent override. Change `basalt-defaults.nix` and rebuild for permanent per-model settings, use `BASALT_MAX_CONTEXT` in `~/.config/basalt/env` for the selected model at the next render, or set `BASALT_CONFIG` to a custom v2 config. After pulling a new pack, restart a running service to add it to the router.
 
 ## Magnitude
 
-Magnitude runs as a Docker container `magnitudedev/magnitude` on port 10100. It serves an OpenAI-/Anthropic-compatible API at `http://localhost:10100/inference/v1`. Models are pulled on-demand via `docker exec magnitude magnitude models pull "<MODEL_ID>"`.
+Magnitude uses the Docker image `magnitudedev/magnitude` in the manually managed container `magnitude` on port 10100. It serves an OpenAI-/Anthropic-compatible API at `http://localhost:10100/inference/v1`. Models are pulled on-demand via `docker exec magnitude magnitude models pull "<MODEL_ID>"`.
 
 Base URL: `http://localhost:10100/inference/v1`
 

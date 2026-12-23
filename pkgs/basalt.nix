@@ -27,26 +27,28 @@
 #   to accept an interpreter whose packages the distro chose: it then checks the
 #   packages are *present*, and not that each sits at the version uv.lock pins.
 #
-#   -DBASALT_MODELS — only the models this machine serves are compiled in, and
-#   that is most of the build time (DeepSeek alone dominates an `all` build).
-#   Add an id to `models` below, plus the pack it serves in
-#   home-manager/basalt.nix, to serve another. The ids and what they cover:
-#   qwen4exp (Qwen3.8-Flash-Next and Qwen4-35B-A3B), deepseek41, qwen35,
-#   qwen35moe, hy4flash, inkling2, ernie55, gemma4, glm5next, mistral5,
-#   museglimmer.
+#   -DBASALT_MODELS — the default compiled set is derived from the shared
+#   basalt-defaults.nix model table. Each alias names its architecture; the
+#   qwen4exp engine covers both flashnext and qwen4. Override `models` only for
+#   special builds, and change model metadata in basalt-defaults.nix.
 {
   pkgs,
   lib,
   basaltSrc,
-  models ? [
-    "qwen4exp" # Qwen3.8-Flash-Next, Qwen4-35B-A3B
-    "deepseek41" # DeepSeek-V4.1-Flash
-    "inkling2" # Inkling 2 Mini
-    "museglimmer" # Muse Glimmer 1.5
-    "mistral5" # Mistral 5 Nano Preview
-  ],
+  basaltDefaults ? import ../basalt-defaults.nix,
+  models ?
+    lib.unique (
+      lib.mapAttrsToList (_: model: model.architecture) basaltDefaults.models
+    ),
 }: let
-  version = "0.10.0";
+  versionMatch =
+    builtins.match
+    ".*project\\(basalt VERSION ([0-9.]+) LANGUAGES.*"
+    (builtins.readFile "${basaltSrc}/CMakeLists.txt");
+  version =
+    if versionMatch == null
+    then throw "Could not determine the Basalt version from ${basaltSrc}/CMakeLists.txt"
+    else builtins.head versionMatch;
 
   # pyproject.toml's dependencies, from Nix rather than from uv.
   pythonEnv =

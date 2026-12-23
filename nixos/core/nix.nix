@@ -21,10 +21,9 @@
     nixPath = lib.mapAttrsToList (n: _: "${n}=flake:${n}") flakeInputs;
 
     # Automatic garbage collection. `--delete-older-than` takes a duration (e.g.
-    # `30d`), not a generation count, so this keeps profiles older than 30 days.
-    # To cap the number of generations instead, run `nix-env --delete-generations +5`
-    # on /run/current-system and /home/scott/.local/state/nix/profiles/profile
-    # (see update.sh).
+    # `30d`), not a generation count: generations older than 30 days are deleted.
+    # To cap the number of generations instead, use the profile-specific command
+    # in README.md (see "Garbage collection").
     gc = {
       automatic = true;
       dates = "weekly";

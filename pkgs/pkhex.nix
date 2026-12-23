@@ -1,6 +1,7 @@
 {
   stdenvNoCC,
   lib,
+  wineWow64Packages,
 }:
 stdenvNoCC.mkDerivation rec {
   pname = "pkhex";
@@ -25,7 +26,7 @@ stdenvNoCC.mkDerivation rec {
       echo "${version}" > "\$appDir/version"
     fi
     cd "\$appDir" || exit 1
-    exec wine ./PKHeX.exe "\$@"
+    exec ${wineWow64Packages.full}/bin/wine ./PKHeX.exe "\$@"
     EOF
         chmod +x $out/bin/pkhex
 
@@ -36,7 +37,7 @@ stdenvNoCC.mkDerivation rec {
     Type=Application
     Name=PKHeX
     Comment=Pokémon save editor (Wine)
-    Exec=pkhex
+    Exec=$out/bin/pkhex
     Categories=Utility;Game;
     Terminal=false
     EOF

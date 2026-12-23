@@ -25,8 +25,8 @@
     };
 
   # The extra data/Windows mounts (/mnt/nix-extra, /mnt/windows-data,
-  # /mnt/windows-extra) are declared in configuration.nix, together with their
-  # automount options.  Keeping them here (as nixos-generate-config would)
+  # /mnt/windows-extra) are declared in core/mounts.nix, together with their
+  # automount options. Keeping them here (as nixos-generate-config would)
   # would duplicate the device declarations.
 
   swapDevices = [ ];

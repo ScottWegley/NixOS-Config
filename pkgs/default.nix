@@ -17,7 +17,7 @@
   # Basalt (jesdga95/basalt): the C++/CUDA inference engine for NVIDIA Blackwell
   # (sm_120) that serves the local .basalt model packs on the RTX 5090, with an
   # OpenAI- and Anthropic-compatible server. Built from the pinned source input
-  # (see flake.nix); the models it compiles in are listed in basalt.nix.
+  # (see flake.nix); model metadata comes from ../basalt-defaults.nix.
   basalt = pkgs.callPackage ./basalt.nix {
     inherit pkgs;
     basaltSrc = inputs.basalt;

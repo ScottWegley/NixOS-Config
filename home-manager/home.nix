@@ -3,7 +3,7 @@
 # Split into focused modules (same output as before):
 #   packages.nix — package groups, the OBS wrapper and its desktop entry
 #   services.nix — systemd user services (arctis-manager)
-#   basalt.nix   — the Basalt inference API: env-driven launcher/service + CLI
+#   basalt.nix   — the Basalt v2 router: runtime config, launcher/service + CLI
 {
   pkgs,
   userName,

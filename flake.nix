@@ -23,8 +23,9 @@
 
     # Basalt (jesdga95/basalt): the C++/CUDA inference engine that serves the
     # local .basalt model packs on an RTX 5090 (sm_120). Pinned to a tag so
-    # builds are reproducible and we control exactly what runs. To update:
-    # change the tag below, then `nix flake lock --update-input basalt`.
+    # builds are reproducible. To update: change the tag below, then
+    # `nix flake lock --update-input basalt`; the package reads its version from
+    # the source's CMakeLists.txt.
     basalt = {
       url = "github:jesdga95/basalt/v0.10.0";
       flake = false;

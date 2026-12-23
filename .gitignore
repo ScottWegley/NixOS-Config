@@ -1,3 +1,5 @@
-result/*
+/result
+/result-*
+__pycache__/
 # NOTE: pkgs/pkhex/PKHeX.exe is intentionally committed — the flake build only
 # sees git-tracked files, and projectpokemon.org requires a forum session to download.

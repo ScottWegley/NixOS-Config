@@ -16,7 +16,7 @@ This updates `flake.lock` to the latest versions of all inputs (nixpkgs, home-ma
 ```
 sudo nixos-rebuild switch --flake <path_to_folder_with_flake.nix>
 ```
-Builds and activates the configuration from the current `flake.lock`.  The `--upgrade` flag is a **channels** feature and has no effect here since channels are disabled.  The correct workflow is: run `nix flake update` first, then `nixos-rebuild switch`.
+Builds and activates the configuration from the current `flake.lock`. The `--upgrade` flag is a **channels** feature and has no effect here since channels are disabled. The correct workflow is: run `nix flake update` first, then `nixos-rebuild switch`. The included `./update.sh` wraps updating, lockfile inspection, confirmation, switching, and closure diffing.
 
 ### Garbage collection
 ```
@@ -34,15 +34,16 @@ sudo nix-collect-garbage -d
 A local, OpenAI-/Anthropic-compatible API for the `.basalt` model packs, served by [Basalt](https://github.com/jesdga95/basalt) — a C++/CUDA inference engine built for NVIDIA Blackwell (this card's `sm_120`, CUDA 13). It runs on-demand (not at boot), answers on `http://127.0.0.1:8003/v1`, speaks the OpenAI, Anthropic, Responses and Kobold APIs, serves a stats/web page on the same port, and reads images (and video, on the models that take it).
 
 **What it is in this config:**
-- The engine is built from source by [pkgs/basalt.nix](./pkgs/basalt.nix) (exposed as the `basalt` flake package) against nixpkgs' CUDA 13 toolkit, with `-DBASALT_MODELS` naming the models compiled in: `qwen4exp` (Qwen3.8-Flash-Next *and* Qwen4-35B-A3B), `deepseek41`, `inkling2`, `museglimmer`. Adding a model means adding its architecture id there and a row to the module's model table.
+- Model metadata and the default selection live in [basalt-defaults.nix](./basalt-defaults.nix). The engine is built by [pkgs/basalt.nix](./pkgs/basalt.nix) against nixpkgs' CUDA 13 toolkit; its compiled architecture list is derived from that shared table (`qwen4exp` covers both `flashnext` and `qwen4`). The package version is read from the pinned source's `CMakeLists.txt`.
 - The server half is Basalt's own Python (`serve/`), which `basalt serve` runs over the compiled engine. The derivation installs the tree a release archive unpacks to — `bin/`, `serve/`, `data/`, `tools/`, `docs/`, `uv.lock` — under one root, because the engine finds all of it relative to the directory *above* its binary. The Python environment is a Nix `python3.withPackages` set linked in as `.venv/bin/python`; Nixpkgs' Python carries PEP 668's `EXTERNALLY-MANAGED` marker, which is exactly what `serve/doctor.py` looks for to accept an interpreter whose packages the distro chose, so the versions `uv.lock` pins need not match (only their presence is checked). `BASALT_PYTHON_ENV=OFF` keeps the build's `uv sync` (a network fetch) out of the Nix build.
-- A systemd **user** service, `basalt`, defined in [home-manager/basalt.nix](./home-manager/basalt.nix).
-- Packs are downloaded into `~/.local/state/basalt/models` (not baked into the Nix store), so they survive GC and updates.
+- A systemd **user** service, `basalt`, defined in [home-manager/basalt.nix](./home-manager/basalt.nix). **Router mode is the default.** [home-manager/basalt_router.py](./home-manager/basalt_router.py) renders `~/.local/state/basalt/basalt_config.json` in generated-router mode at startup and after pulls. It includes only downloaded packs because Basalt rejects a router config containing a missing model file.
+- Packs are downloaded into `~/.local/state/basalt/models` (not baked into the Nix store), so they survive GC and updates. The default selected pack is **`mistral5`**. The router lazy-loads one model at a time; already downloaded models can be switched by API model ID without restarting. A newly pulled pack is added to the generated config, but a running router needs a restart to learn about it.
 
 **Models** — `basalt models` prints this table with what is already downloaded:
 
 | Alias | Model | Pack | Size |
 |---|---|---|---|
+| `mistral5` | Mistral 5 Nano Preview — text and images, MTP drafter | `Mistral-5-Nano-Preview-MXFP4.basalt` | 59.2 GB |
 | `inkling2` | Inkling 2 Mini — images, no video | `Inkling-2-Mini-NVFP4-MX8.basalt` | 19.6 GB |
 | `qwen4` | Qwen4-35B-A3B — images and video | `Qwen4-35B-A3B-NVFP4.basalt` | 34.4 GB |
 | `museglimmer` | Muse Glimmer 1.5 — dense; images and video | `Muse-Glimmer-1.5-30B-NVFP4.basalt` | 19.3 GB |
@@ -51,49 +52,53 @@ A local, OpenAI-/Anthropic-compatible API for the `.basalt` model packs, served 
 
 **Commands** (the `basalt` CLI drives the user unit, downloads packs, and hands anything else to the engine):
 ```
-basalt start      # start in background, wait for the model to load, print the API URL
+basalt start      # download the selected pack if needed, render the router, wait for checks
 basalt stop       # stop and free the GPU
-basalt status     # unit state + /health + served model (exit 0 when ready)
+basalt status     # unit state + API readiness (a lazy model may be unloaded)
 basalt logs [-f]  # journalctl --user -u basalt
-basalt models     # the models this build serves, their sizes, and which are downloaded
-basalt pull X     # download a pack without serving it
+basalt models     # all known models, their sizes, and which are downloaded
+basalt pull X     # download a pack and refresh the generated router config
 basalt doctor     # Basalt's own checks: driver, GPU, cuBLAS, Python, settings, port
 basalt --version  # anything else goes to the engine (`serve`, `--help`, `config check`, ...)
 ```
 Equivalent raw systemd commands: `systemctl --user start/stop/status basalt`.
 
-**First start:** downloads the pack (`hf download`, resumable — interrupt it and re-run to continue), then the server loads the model and `/health` reports `"loaded": true`. `basalt start` waits for that line, not merely for the port to answer, which it does while the model is still loading.
+**First start:** downloads the selected pack (`hf download`, resumable — interrupt it and re-run to continue), renders a router containing every downloaded pack, and starts Basalt. `/health` can report `"loaded": false` while a lazy model is unloaded. `basalt start` waits for the API and the selected model's checks, not for weights to load immediately.
 
-**Example request:**
+**Example request (the default model):**
 ```
 curl -s http://127.0.0.1:8003/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "inkling2",
+    "model": "mistral5",
     "messages": [{"role": "user", "content": "Explain how hash maps handle collisions."}],
     "reasoning_effort": "low",
     "max_tokens": 4096
   }'
 ```
 
-**Tuning (env vars, set in `~/.config/basalt/env` or exported):**
+**Tuning (env vars, set in `~/.config/basalt/env`; file assignments override exported values):**
 | Var | Default | Notes |
 |---|---|---|
-| `BASALT_MODEL` | `inkling2` | An alias from the model table above |
-| `BASALT_KV` | the model's recommendation (`fp8`, `int8`) | `nvfp4` and `k8v4`/`k8v5` exist for some models |
-| `HOST`, `PORT` | `127.0.0.1`, `8003` | Keep on loopback; no auth is enforced |
-| `BASALT_MAX_CONTEXT` | `262144` | Lower it to leave GPU memory for other programs |
-| `BASALT_MODEL_DIR` | `~/.local/state/basalt/models` | Point at an existing download to reuse it |
-| `BASALT_CONFIG` | empty | A `basalt_config.json` to serve instead of the flags above |
-| `BASALT_EXTRA_ARGS` | empty | Extra flags, e.g. `--max-running 2 --idle-sleep 600` |
-| `BASALT_START_TIMEOUT` | `1800` | Seconds `basalt start` waits for the model to load |
+| `BASALT_MODEL` | `mistral5` | Selected pack and target of KV/context overrides |
+| `BASALT_KV` | the selected model's recommendation (`fp8`, `int8`) | Overrides that model when the router is rendered |
+| `HOST`, `PORT` | `127.0.0.1`, `8003` | Used in the generated router; for a custom config, its `server` block supplies defaults unless explicitly set. Keep on loopback (no auth is enforced) |
+| `BASALT_MAX_CONTEXT` | the selected model's recommendation | Overrides that model when the router is rendered; other models keep their own values |
+| `BASALT_MODEL_DIR` | `~/.local/state/basalt/models` | Point at an existing download to reuse it; custom paths need write access (see below) |
+| `HF_HUB_CACHE` | `~/.local/state/basalt/hf-cache` | Downloader cache, kept writable by the service sandbox |
+| `BASALT_CONFIG` | empty | Empty uses the generated router; set a custom v2 config to bypass generation and downloads |
+| `BASALT_EXTRA_ARGS` | empty | Extra command-line flags; command line wins over config, but `--model`/`--alias` cannot be used with `--config` |
+| `BASALT_START_TIMEOUT` | `1800` | Seconds `basalt start` waits for API/model checks |
+
+After changing `BASALT_MODEL`, `HOST`/`PORT`, KV/context overrides, or `BASALT_MODEL_DIR`, restart the service to re-render the router (`basalt stop && basalt start`, or `systemctl --user restart basalt`). Switching API model IDs between already downloaded models does not require a restart.
 
 **Notes / removal:**
 - On-demand only: no `WantedBy`, so it does **not** start at boot. Stop it before anything else that needs the GPU (e.g. gaming): the experts that do not fit in VRAM are computed on the CPU and pinned in RAM, and a big pack takes both.
 - **Magnitude holds the card.** The container below runs on the same GPU, and a start while it holds ~28 GB refuses with `spill plan: even with every expert in RAM the card is N MiB short (--max-context …)` — that is the plan failing on free VRAM, not a broken install. `docker stop magnitude` first, or check with `nvidia-smi`.
 - Requires an NVIDIA driver of the R580 branch or newer for CUDA 13 (this machine runs 620.x). If you switch NixOS generations and `nvidia-smi` reports a "Driver/library version mismatch", **reboot** before starting Basalt so the kernel module matches the userspace libs.
 - `basalt doctor` is the first thing to run when something looks wrong: one line per check (driver, GPU, cuBLAS, Python, the model file, the port), exit 1 when one fails. `basalt serve` runs the same checks before it starts.
-- To disable: remove the service from [home-manager/basalt.nix](./home-manager/basalt.nix). Packs live in `~/.local/state/basalt/models`; delete a pack there to free its space (none of one is in the Nix store).
+- To disable: remove `./basalt.nix` from the imports in [home-manager/home.nix](./home-manager/home.nix). Packs live in `~/.local/state/basalt/models`; delete a pack there to free its space (none of them is in the Nix store).
+- The generated router is runtime state, not a file to edit by hand. Change [basalt-defaults.nix](./basalt-defaults.nix) and rebuild for persistent model changes, or set `BASALT_CONFIG` to a custom v2 config. After `basalt pull`, restart a running service to add the new pack to its router.
 
 ### Magnitude (Docker container)
 A local inference engine that spreads models across GPU, RAM, and SSD. It runs as a **Docker container** using the official [`magnitudedev/magnitude`](https://github.com/magnitudedev/magnitude) image — not a NixOS package. This sidesteps the NixOS stub-ld / missing libstdc++ issue that made the ICN inference engine exit 127 when packaged natively (the container has its own glibc + dynamic loader). It serves an OpenAI-/Anthropic-compatible API and a browser app on port `10100`, and uses the RTX 5090 via CUDA.
@@ -149,8 +154,8 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 
 ### Basalt model download under ProtectSystem=strict
 - **Issue:** The service ran with `ProtectSystem=strict` (whole FS read-only except /dev,/proc,/sys) but had no writable state directory, so the pack download into `~/.local/state/basalt/models` failed. (This is how it failed with the engine this replaced, whose model lived in `%h/.local/state/ingine/model`.)
-- **Fix:** `StateDirectory = "basalt";` on the service, and the module's default model dir is `$HOME/.local/state/basalt/models` — the same path the `basalt` CLI downloads to, so `pull` and `start` agree. Verified writable under the full sandbox combo (`ProtectSystem=strict`, `ProtectHome=false`, `PrivateTmp=true`, `NoNewPrivileges=true`, `UMask=0077`).
-- **Removal condition:** none — it is the shape the service wants. If the packs ever move to one of the mounted drives (`/mnt/nix-extra`), set `BASALT_MODEL_DIR` in `~/.config/basalt/env` and drop `StateDirectory`.
+- **Fix:** `StateDirectory = "basalt";` makes the default model, generated-router, and totals directory writable. `ReadWritePaths` also allows the optional Basalt cache and `/mnt/nix-extra` without making all of `$HOME` or `/mnt` writable.
+- **Removal condition:** none — it is the shape the service wants. For a custom `BASALT_MODEL_DIR` outside the state directory, keep `StateDirectory` and add a matching `ReadWritePaths` entry. The unit already includes `/mnt/nix-extra`; dropping `StateDirectory` alone does not make another path writable under `ProtectSystem=strict`.
 
 ### RDP remote login: polkit rule for the gnome-remote-desktop system daemon
 - **Issue:** Remote login over RDP (port 3389, the `gnome-remote-desktop` *system* daemon — desktop sharing uses port 3390, the *user-session* daemon) failed on every connection. The system daemon asks GDM's DisplayFactory to create a remote display, which needs the polkit action `org.gnome.displaymanager.displayfactory.manage-user-displays`. GDM's policy defaults that action to `auth_admin`, and GDM's own rule (`20-gdm.rules`) only grants it to subjects in group `gdm` running inside `gnome-headless-session@<user>.service`. The system daemon (user `gnome-remote-desktop`, unit `gnome-remote-desktop.service`) matches neither — and the `gdm` group is empty on NixOS — so GDM answered "Not authorized for action …", the system daemon aborted the handover, and the RDP client got `ERRINFO_CB_CONNECTION_CANCELLED`.
@@ -163,17 +168,23 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 The top-level entry point for the entire configuration.  Defines:
 - **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), and `basalt` (the pinned C++/CUDA engine source, a tag of jesdga95/basalt).
 - **Identity variables**: `userName`, `userDescription`, and `hostName` are defined here in one place and passed to all modules via `specialArgs`/`extraSpecialArgs` so they never need to be hardcoded elsewhere.
-- **Outputs**: The formatter (alejandra), the custom packages (`basalt`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
+- **Outputs**: The formatter (alejandra), the custom packages (`basalt`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`, `omnircm`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
 
 ### `flake.lock`
-Auto-generated lock file that pins the exact versions of all flake inputs.  This ensures builds are reproducible.  Updated by `nix flake update`.
+Auto-generated lock file that pins the exact versions of all flake inputs. This ensures builds are reproducible. Updated by `nix flake update`.
+
+### `basalt-defaults.nix`
+Shared Basalt model metadata and the default model (`mistral5`). The Home Manager router/CLI and the compiled-engine list in `pkgs/basalt.nix` both derive from this table.
+
+### `home-manager/basalt_router.py`
+Runtime helper that renders the Basalt v2 router from downloaded packs and probes router/model readiness. It is invoked by the service and CLI; the generated JSON is runtime state, not a Home Manager-managed file.
 
 ### `nixos/configuration.nix`
 The main NixOS module.  Responsible for:
 - Importing `hardware-configuration.nix`, `core/`, `sysapps/`, and the Home Manager NixOS module.
 - Applying the overlay stack (`overlays/default.nix`'s `all` list) and enabling unfree packages.
 - Configuring Home Manager integration (`useGlobalPkgs`, `useUserPackages`) with the identity variables from `flake.nix`.
-- Declaring the remaining system-wide packages (OpenRazer, mlocate, plus misc tools: mgba, melonds, wine, python3, uv, faugus-launcher, libfaketime) and services (LACT, locate, udev rules, polkit).
+- Declaring the remaining system-wide packages (OpenRazer, mlocate, Python/uv, and gaming/emulation tools including mgba, melonds, azahar, Faugus Launcher, Wine/winetricks, and libfaketime) and services (LACT, locate, udev rules, polkit).
 
 Everything else lives in dedicated modules: nix settings and GC in `core/nix.nix`, the user account (including `linger`) in `core/user.nix`, the extra mounts in `core/mounts.nix`, Docker + the NVIDIA Container Toolkit (for Magnitude) in `sysapps/docker.nix`, and Discord/Vesktop in `sysapps/discord.nix`.
 
@@ -204,14 +215,14 @@ System-level application configurations that enable NixOS modules (as opposed to
 ### `home-manager/`
 User-level configuration managed by Home Manager (running as a NixOS module).  Uses `useGlobalPkgs` so it shares the system's nixpkgs instance and overlays.  Split into focused modules:
 - `home.nix` — imports the modules below; sets the programs: VS Code, Calibre, Fastfetch, Git, SSH client (with `ssh-agent` service), and `systemd.user.startServices`.
-- `packages.nix` — **user packages** (grouped in `let` bindings): core tools (alejandra, git, wget, gh, sbctl), browsers (Floorp, Helium), communication (Proton Pass, ProtonVPN, FileZilla), media (Obsidian, qBittorrent, VLC, GParted), utilities (Polychromatic, RazerGenie, QDirStat, Kdenlive, LocalSend, Eden, Dolphin Emu, LM Studio, etc.), custom apps (PokeFinder, Linux Arctis Manager, PKHeX), and the OBS Studio wrapper + desktop entry.
+- `packages.nix` — **user packages**, grouped into development tools, browsers, network/messaging, productivity, media creation, system utilities, gaming emulation, and custom apps. This includes Floorp/Helium, Proton Pass/VPN, FileZilla, Obsidian/LocalSend, qBittorrent/VLC/Kdenlive/LM Studio, sbctl/Polychromatic/RazerGenie/QDirStat/GParted, Eden/Dolphin, PokeFinder/Linux Arctis Manager/PKHeX/OmniRCM, and the OBS Studio wrapper + desktop entry.
 - `services.nix` — **user services**: the Linux Arctis Manager daemon (`arctis-manager`).
-- `basalt.nix` — the on-demand **Basalt inference API** (`basalt`): the model table, the env-driven prestart (pack download) and launcher scripts, the `basalt` CLI wrapper, and the systemd user service.
+- `basalt.nix` — the on-demand **Basalt v2 router** (`basalt`): shared model metadata, env-driven download/render/launcher scripts, the `basalt` CLI wrapper, and the systemd user service. Router JSON is generated at runtime from downloaded packs.
 
 ### `overlays/default.nix`
 Defines three overlays plus an `all` list (the full stack, in application order). `flake.nix` (for the `packages` output) and `nixos/configuration.nix` apply `all`, so both nixpkgs scopes always get the same overlays:
 - `additions` — Exposes custom packages from the `pkgs/` directory.
-- `modifications` — Overrides existing nixpkgs packages. Currently overrides `discord` to fix its updater (`disable-breaking-updates.py`) and stage-modules handling, and patches `build_info.json`.
+- `modifications` — Overrides existing nixpkgs packages. Currently overrides `discord` to fix its updater (`disable-breaking-updates.py`), stage-modules handling, and terminal detection (`[ -t 1 ]`), and patches `build_info.json`.
 - `stable-packages` — Makes `nixpkgs-stable` available as `pkgs.stable` for version rollback.
 
 ### `pkgs/default.nix`
@@ -220,7 +231,8 @@ Registry of the custom packages this flake builds. Consumed through the `additio
 - `pkhex` — PKHeX wrapper; the vendored `PKHeX.exe` must be git-tracked or it won't exist in the flake's store copy (see `.gitignore`).
 - `helium` — Helium, a privacy-focused Chromium-based browser (packaged from the upstream binary release).
 - `floorp` — Floorp, a privacy-focused Firefox-based browser (packaged from the upstream binary release).
-- `basalt` — [basalt.nix](./pkgs/basalt.nix): the C++/CUDA engine and its Python server for the `.basalt` packs, built from source against nixpkgs' CUDA 13 toolkit from the pinned `inputs.basalt` source. It installs a release archive's tree (`bin/`, `serve/`, `data/`, `tools/`, `docs/`, `uv.lock`, `.venv/bin/python`) under one root, and compiles in the models named by its `models` argument.
+- `omnircm` — OmniRCM, the Nintendo Switch payload injector (packaged from the upstream binary release).
+- `basalt` — [basalt.nix](./pkgs/basalt.nix): the C++/CUDA engine and its Python server for the `.basalt` packs, built from source against nixpkgs' CUDA 13 toolkit from the pinned `inputs.basalt` source. It installs a release archive's tree (`bin/`, `serve/`, `data/`, `tools/`, `docs/`, `uv.lock`, `.venv/bin/python`) under one root. Its compiled models come from [basalt-defaults.nix](./basalt-defaults.nix), and its version is read from the source's `CMakeLists.txt`.
 
 `browser-runtime-libs.nix` is a helper (not a package): the shared runtime library list for the bundled-browser packages, consumed via `callPackage` from `floorp.nix` and `helium.nix`.
 

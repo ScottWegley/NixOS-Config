@@ -6,7 +6,7 @@
   userName,
   ...
 }: let
-  # Cohesive package groups – mirrored across Home Manager and NixOS
+  # Cohesive package groups; Home Manager uses the same grouping style with its own package sets.
   development = with pkgs; [
     python3
     uv
