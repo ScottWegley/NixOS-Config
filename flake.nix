@@ -30,6 +30,23 @@
       url = "github:jesdga95/basalt/v0.10.0";
       flake = false;
     };
+
+    # Punktfunk (unom/punktfunk): a low-latency desktop/game streaming host that gives
+    # every client its own virtual display at its native resolution and refresh rate
+    # (GPU end-to-end capture, then NVENC on this card). Not in nixpkgs: upstream ships
+    # its own flake with the packages, a NixOS module (packaging/nix/nixos-module.nix)
+    # and signed binaries on https://nix.unom.io — wired up in nixos/core/nix.nix (the
+    # cache) and nixos/sysapps/punktfunk.nix (the host). Pinned to a release tag, which
+    # the cache publishes and which never moves; the `nix-stable` branch would move on
+    # each release instead. (`ref=refs/tags/…` because a bare `?ref=` is resolved as a
+    # branch by the git fetcher and fails with "couldn't find remote ref".) To update:
+    # change the tag below, then `nix flake lock --update-input punktfunk`.
+    #
+    # Do NOT set `inputs.punktfunk.inputs.nixpkgs.follows = "nixpkgs"`: that re-keys
+    # every punktfunk store path and turns the binary cache off, leaving the whole Rust
+    # workspace to build from source. The module instead compares shared-library
+    # versions and falls back to a local build only when our nixpkgs is newer.
+    punktfunk.url = "git+https://git.unom.io/unom/punktfunk?ref=refs/tags/v0.49.0";
   };
 
   outputs = inputs @ {
@@ -38,6 +55,7 @@
     home-manager,
     lanzaboote,
     basalt,
+    punktfunk,
     ...
   }: let
     # System-wide identity settings
@@ -88,6 +106,11 @@
 
       # OmniRCM: Nintendo Switch payload injector (binary release, see omnircm.nix).
       omnircm = pkgs.omnircm;
+
+      # Punktfunk streaming host. Nothing is built here: this is the upstream flake's
+      # own package (the `punktfunk` input above), substituted from its signed cache.
+      # The NixOS and Home Manager scopes get it through nixos/sysapps/punktfunk.nix.
+      punktfunk-host = punktfunk.packages.${system}.punktfunk-host;
     });
 
     nixosConfigurations = {

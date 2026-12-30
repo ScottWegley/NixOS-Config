@@ -148,6 +148,37 @@ curl -s http://localhost:10100/inference/v1/chat/completions \
 - Use `--device nvidia.com/gpu=all`, **not** `--gpus all`. The host also has an AMD GPU (amdgpu) with no CDI spec, so `--gpus all` fails with "AMD CDI spec not found". The NVIDIA-only CDI flag works cleanly.
 - To disable: stop/remove the container. Free disk space with `docker volume rm magnitude` (destroys models/settings).
 
+### Punktfunk (desktop/game streaming host)
+A low-latency streaming host: it sends this desktop or a game to Macs, PCs, phones, tablets and TVs, giving each client **its own virtual display at its own native resolution and refresh rate** — several devices off one box, without touching the real monitors. Capture is GPU end to end (`dmabuf → CUDA/Vulkan → NVENC` on the RTX 5090), and the native `punktfunk/2` protocol runs QUIC on UDP 9777, with one-time SPAKE2 PIN pairing and pinned identities after that (no account, no cloud).
+
+**What it is in this config:**
+- **Not in nixpkgs.** Upstream ships its own flake — the packages, a NixOS module and signed binaries on `https://nix.unom.io`. We import that module instead of repackaging the 60+ crate Rust/C++/bun workspace: the `punktfunk` input in [flake.nix](./flake.nix) is pinned to release tag `v0.49.0`, [nixos/sysapps/punktfunk.nix](./nixos/sysapps/punktfunk.nix) imports `nixosModules.default` and enables the host, and [nixos/core/nix.nix](./nixos/core/nix.nix) adds the cache substituter and its public key.
+- **Host only.** The native Linux client and the seat supervisor keep their defaults off; the management console (`punktfunk-web`, HTTPS on 47992) and the plugin runner (`punktfunk-scripting`) ship with the host, as upstream ships them.
+- **Cached build.** `host.package` points at upstream's own flake package (the signed cache build) — this tag's module would otherwise rebuild the host from our nixpkgs (an hour of Rust). The shared libraries a GPU driver loads match ours (glibc 2.44, libstdc++ 16.2, libdrm, wayland, libxcb, zlib); if a GPU path ever refuses the cached build, fall back to `(inputs.punktfunk.lib.packagesWith pkgs).punktfunk-host`.
+- **Desktop session.** `desktopSession = true` hangs the `systemd --user` host off `graphical-session.target`, so it restarts with GNOME instead of outliving a compositor restart with a dead Wayland socket and portal connection. `users = [ "scott" ]` scopes the units (`ConditionUser`, so root's manager cannot start a second host that steals the ports) and puts the user in the `input`/`punktfunk` groups for the virtual gamepads; lingering is already on in [core/user.nix](./nixos/core/user.nix).
+- **Ports.** `openFirewall = true` opens the native planes — UDP 9777 (QUIC), 9778 (browser streaming), 5353 (mDNS) and TCP 47990 (management API), plus 47992/47993 for the console. `gamestream = true` adds the Moonlight-compatible planes: TCP 47984/47989/48010 and UDP 47998/47999/48000, and the host unit runs `serve --gamestream`. There is no Sunshine or Apollo on this box, so those fixed ports are free; Moonlight pairs over plain HTTP, so that plane is trusted-LAN only. The patched gamescope for HDR (`gamescopeHdr`) is off: this box streams the GNOME desktop and fullscreen games, so it would only cost a gamescope build.
+
+**Commands:**
+```
+systemctl --user status punktfunk-host     # also punktfunk-web, punktfunk-scripting
+systemctl --user restart punktfunk-host
+journalctl --user -u punktfunk-host -f
+```
+The console is at `https://localhost:47992` (it generates the login password on first start, under `~/.config/punktfunk/`); a client pairs with the PIN it shows. A switch that changes the packages restarts the user units through the module's `punktfunk-restart-user-units`.
+
+**Notes / removal:**
+- **First rebuild, pass the cache by hand.** `nix.settings` in [core/nix.nix](./nixos/core/nix.nix) only takes effect once the new generation is active, so the switch that first installs punktfunk would substitute from the old configuration — and, missing the cache, build the host locally. Prime it once:
+  ```
+  sudo nixos-rebuild switch --flake /home/scott/nix#TERRA-NIXOS \
+    --option extra-substituters https://nix.unom.io \
+    --option extra-trusted-public-keys punktfunk-cache-1:yhOJmHxzg6tzXpxSFzlYn6Pc6r0jHprsWqt8MZC654o=
+  ```
+  Every rebuild after that picks the cache up from the system configuration (including `./update.sh`).
+- The host starts at the desktop login (`desktopSession`), so log in on the box before a client connects; there is no boot-time appliance mode here (`autoStart` plus `linger` is the path if that is ever wanted).
+- Update: bump the tag in [flake.nix](./flake.nix), then `nix flake lock --update-input punktfunk` and rebuild — tags are published to the cache, so no local build. Do **not** set `inputs.punktfunk.inputs.nixpkgs.follows = "nixpkgs"`: that re-keys every punktfunk store path and turns the cache off.
+- The first evaluation is slower than usual: upstream's crane build machinery resolves a pinned `microsoft/windows-rs` git revision, so Nix fetches that repository once (kept in `~/.cache/nix/git`).
+- To disable: remove `./punktfunk.nix` from [sysapps/default.nix](./nixos/sysapps/default.nix). The substituter in `core/nix.nix` can stay (idle it costs nothing) or be dropped with it.
+
 ## Non-Standard Configs & Workarounds
 
 Local deviations from stock nixpkgs. **Keep this section current** — every workaround has a removal condition, and after each `nix flake update` you should check whether any of them can be deleted before rebuilding.
@@ -166,9 +197,9 @@ Local deviations from stock nixpkgs. **Keep this section current** — every wor
 
 ### `flake.nix`
 The top-level entry point for the entire configuration.  Defines:
-- **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), and `basalt` (the pinned C++/CUDA engine source, a tag of jesdga95/basalt).
+- **Inputs**: `nixpkgs` (unstable), `nixpkgs-stable` (for version rollback), `home-manager`, `lanzaboote` (secure boot), `basalt` (the pinned C++/CUDA engine source, a tag of jesdga95/basalt), and `punktfunk` (the upstream streaming-host flake, pinned to release tag `v0.49.0`).
 - **Identity variables**: `userName`, `userDescription`, and `hostName` are defined here in one place and passed to all modules via `specialArgs`/`extraSpecialArgs` so they never need to be hardcoded elsewhere.
-- **Outputs**: The formatter (alejandra), the custom packages (`basalt`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`, `omnircm`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
+- **Outputs**: The formatter (alejandra), the custom packages (`basalt`, `floorp`, `helium`, `pkhex`, `linuxArctisManager`, `omnircm`) plus `punktfunk-host` (upstream's cached build, re-exposed for standalone `nix build`), and the NixOS system configuration for `TERRA-NIXOS`. Home Manager is consumed as a NixOS module — there is no standalone `homeConfigurations` output.
 
 ### `flake.lock`
 Auto-generated lock file that pins the exact versions of all flake inputs. This ensures builds are reproducible. Updated by `nix flake update`.
@@ -202,7 +233,7 @@ Modularized core system configuration, united by `default.nix` which imports:
 | `locale.nix` | Timezone (America/Phoenix) and locale settings (en_US.UTF-8) |
 | `mounts.nix` | Extra data/Windows drive mounts (`/mnt/nix-extra`, `/mnt/windows-data`, `/mnt/windows-extra`) with automount |
 | `networking.nix` | Hostname, firewall rules, and NetworkManager |
-| `nix.nix` | Nix daemon settings, flake registry, and weekly garbage collection |
+| `nix.nix` | Nix daemon settings, the punktfunk binary-cache substituter, flake registry, and weekly garbage collection |
 | `rdp.nix` | Enables GNOME Remote Desktop (RDP), wires it into the graphical target (ordered against `display-manager.service`, since NixOS masks `gdm.service`), and carries the polkit rule for RDP remote login (workaround below). |
 | `user.nix` | The main user account, including `linger` so user units run without an interactive login |
 
@@ -211,6 +242,7 @@ System-level application configurations that enable NixOS modules (as opposed to
 - `steam.nix` — Steam with remote play firewall, protontricks, and extest.
 - `docker.nix` — Docker + NVIDIA Container Toolkit so Magnitude runs in a container with GPU.
 - `discord.nix` — Discord (overlaid to fix its updater) and Vesktop (from `pkgs.stable`), plus the discord `.desktop` entry.
+- `punktfunk.nix` — the Punktfunk streaming host: upstream's `nixosModules.default` with the host enabled, bound to the desktop session (see "Punktfunk" above).
 
 ### `home-manager/`
 User-level configuration managed by Home Manager (running as a NixOS module).  Uses `useGlobalPkgs` so it shares the system's nixpkgs instance and overlays.  Split into focused modules:
